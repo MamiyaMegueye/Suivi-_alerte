@@ -270,15 +270,20 @@ if COLONNE_DEADLINE not in ("DATEDEBUTSEMAINE", "DATEDEBUTFACT"):
 #   deadline_releveur = date prévue − marge
 # La marge sert à afficher la deadline du releveur. « Deadline proche »
 # = la veille du jour J ; « en retard » dès le jour J (non clôturé).
-DEADLINE_MARGE_SMALL = _ent("DEADLINE_MARGE_SMALL", 1)    # < 100 abonnés
-DEADLINE_MARGE_MEDIUM = _ent("DEADLINE_MARGE_MEDIUM", 2)  # 100 à 300
-DEADLINE_MARGE_LARGE = _ent("DEADLINE_MARGE_LARGE", 3)    # 301 à 1000
-DEADLINE_MARGE_XLARGE = _ent("DEADLINE_MARGE_XLARGE", 4)  # > 1000
+DEADLINE_MARGE_SMALL = _ent("DEADLINE_MARGE_SMALL", 0)    # < 100 abonnés : alerte le jour même
+DEADLINE_MARGE_MEDIUM = _ent("DEADLINE_MARGE_MEDIUM", 1)  # 100 à 300
+DEADLINE_MARGE_LARGE = _ent("DEADLINE_MARGE_LARGE", 2)    # 301 à 1000
+DEADLINE_MARGE_XLARGE = _ent("DEADLINE_MARGE_XLARGE", 3)  # > 1000
 
 # Au-delà de ce pourcentage de saisie, un secteur non clôturé est
 # considéré comme capable de finir à temps : il n'alerte pas. Même
 # exemption que l'onglet Retards du dashboard (90 %).
 SAISIE_AVANCEE_PCT = _ent("SAISIE_AVANCEE_PCT", 90)
+# Retards : un secteur n'est suivi que s'il a au moins ce nombre d'abonnés
+# ACTIFS (facturés sur les MOIS_ABONNES_ACTIFS derniers mois). Les secteurs
+# remplis de résiliés / resectorisés ne sont jamais signalés.
+SEUIL_ABONNES_ACTIFS = _ent("SEUIL_ABONNES_ACTIFS", 10)
+MOIS_ABONNES_ACTIFS = _ent("MOIS_ABONNES_ACTIFS", 6)
 
 # Alerter aussi sur les secteurs sans planning. Faux par défaut :
 # l'absence de planning est un problème de saisie du planning, pas un

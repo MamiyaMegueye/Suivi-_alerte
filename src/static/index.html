@@ -244,6 +244,8 @@ tbody tr.g-LEGERE:hover{background:rgba(251,191,36,.18)}
 .b-ur{background:var(--slate-100);color:var(--slate-600);
   border-color:var(--slate-200)}
 .b-ur.EN_RETARD{background:#B45309;color:#fff;border-color:#B45309}
+.b-ur.NON_OUVERT,.b-et.NON_OUVERT{background:#B3261E;color:#fff;border-color:#B3261E;font-weight:700}
+tbody tr.u-NON_OUVERT{background:rgba(179,38,30,.08)}
 .b-ur.DEADLINE_PROCHE{background:var(--amber-50);color:var(--amber-700);
   border-color:var(--amber-200)}
 .b-ur.A_TEMPS{background:var(--snde-50);color:var(--snde-600);
@@ -639,6 +641,7 @@ main{max-width:1600px}
           </div>
         </div>
         <div class="bandeau-act">
+          <button class="xls" id="band-archiver" title="Archiver toutes les alertes : le bandeau disparaît jusqu'à la prochaine nouvelle alerte"><span>Archiver</span></button>
           <button class="xls" id="band-xls"><svg class="i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></svg><span>Excel</span></button>
           <button class="go" id="band-voir">Consulter les alertes<svg class="i" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
         </div>
@@ -719,6 +722,10 @@ main{max-width:1600px}
       <span class="cnt" id="cnt-abonnes">0</span></button>
     <button data-v="retards"><svg class="i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Retards de planification
       <span class="cnt warn" id="cnt-retards">0</span></button>
+    <button data-v="archive"><svg class="i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>Archive
+      <span class="cnt" id="cnt-archive"></span></button>
+    <button data-v="controle"><svg class="i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Contrôle facturation
+      <span class="cnt warn" id="cnt-controle"></span></button>
     <button data-v="mgc"><svg class="i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>Mutation GC
       <span class="cnt" id="cnt-mgc"></span></button>
   </div>
@@ -741,6 +748,7 @@ main{max-width:1600px}
           <button class="xls" id="btn-xls-alertes"><svg class="i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></svg><span>Excel</span></button>
           <button class="xls" id="btn-dg-alertes" title="Résumé par centre et par secteur pour la direction"><svg class="i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-7"/></svg><span>Synthèse DG</span></button>
           <button class="xls" id="btn-ab-alertes"><svg class="i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><span>Abonnés en baisse</span></button>
+          <button class="xls" id="btn-archiver" title="Déplacer toutes les alertes du journal dans l'onglet Archive : le bandeau rouge disparaît jusqu'à la prochaine nouvelle alerte"><span>Archiver</span></button>
           <button id="btn-fermer-alertes">Masquer</button>
         </div>
       </div>
@@ -756,7 +764,9 @@ main{max-width:1600px}
         <label class="switch">
           <input type="checkbox" id="cb-toutes"> Afficher aussi les hausses
         </label>
-        <button class="xls" id="btn-xls" style="margin-left:auto"><svg class="i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></svg><span>Excel</span></button>
+        <button class="xls" id="btn-convoques" style="margin-left:auto" title="Releveurs déjà convoqués (1er avertissement…) : liste modifiable"><span>👤 Releveurs convoqués</span></button>
+        <button class="xls" id="btn-rapport-dg" title="Rapport pour le DG sur la zone / le centre filtré : centres, secteurs (hausses et baisses) et releveurs"><svg class="i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-7"/></svg><span>Rapport DG</span></button>
+        <button class="xls" id="btn-xls"><svg class="i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></svg><span>Excel</span></button>
       </div>
     </section>
 
@@ -979,6 +989,62 @@ main{max-width:1600px}
   <!-- VUE — MUTATION GC (gros consommateurs, secteurs 04/08) -->
   <!-- Module indépendant : src/mutation_gc.py                -->
   <!-- ====================================================== -->
+  <!-- ====================================================== -->
+  <!-- VUE — ARCHIVE DES ALERTES DE BAISSE                    -->
+  <!-- ====================================================== -->
+  <div class="vue" id="v-archive">
+    <section class="card">
+      <div class="card-h">
+        <div>
+          <p class="card-t">Archive des alertes de baisse</p>
+          <p class="card-sub" id="sub-archive">—</p>
+        </div>
+        <button class="xls" id="btn-xls-archive" style="margin-left:auto"><span>Excel</span></button>
+      </div>
+      <div class="twrap" id="w-archive" style="max-height:66vh"><div class="msg">Chargement…</div></div>
+    </section>
+  </div>
+
+  <!-- ====================================================== -->
+  <!-- VUE — CONTRÔLE DE FACTURATION DES SECTEURS             -->
+  <!-- ====================================================== -->
+  <div class="vue" id="v-controle">
+    <section class="card">
+      <div class="card-h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="flex:1;min-width:280px">
+          <p class="card-t">Contrôle de facturation des secteurs</p>
+          <p class="card-sub" id="cf-sub">—</p>
+        </div>
+        <select id="cf-perim" title="Périmètre du contrôle">
+          <option value="">Toute la Mauritanie</option>
+          <option value="11,12,13">Nouakchott</option>
+          <option value="14">Nouadhibou</option>
+          <option value="15,16,17,18">Intérieur</option>
+        </select>
+        <input type="month" id="cf-cycle" title="Cycle contrôlé">
+        <button class="primary" id="cf-lancer" title="Recalculer tout de suite (sinon : automatique toutes les 10 minutes)">Actualiser maintenant</button>
+        <button class="xls" id="cf-xls"><span>Excel</span></button>
+      </div>
+      <div id="cf-progress" style="display:none;padding:8px 14px">
+        <div class="mut" id="cf-prog-t" style="font-size:12px;margin-bottom:4px"></div>
+        <div style="height:6px;background:var(--slate-100);border-radius:4px">
+          <div id="cf-prog-b" style="height:6px;width:0;background:var(--snde-500);border-radius:4px;transition:width .4s"></div>
+        </div>
+      </div>
+      <div class="card-b">
+        <div class="kpis" id="cf-kpis"></div>
+        <div id="cf-chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px"></div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <select id="cf-zone"><option value="">Toutes zones</option></select>
+          <select id="cf-centre"><option value="">Tous centres</option></select>
+          <input id="cf-q" placeholder="Rechercher un centre, un secteur, une situation…" style="flex:1;min-width:220px">
+        </div>
+        <p class="mut" style="font-size:11.5px;margin:8px 0 0">Cliquez sur une ligne pour voir le détail du cas : explication et historique des 12 derniers cycles.</p>
+      </div>
+      <div class="twrap" id="w-controle" style="max-height:72vh"><div class="msg">Chargement…</div></div>
+    </section>
+  </div>
+
   <style>
     .mgc-sous{display:flex;gap:6px;margin:0 0 12px}
     .mgc-sous button{border:1px solid var(--slate-200);background:#fff;color:var(--slate-600);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer}
@@ -994,6 +1060,12 @@ main{max-width:1600px}
     .mgc-st.v{background:var(--rose-100);color:var(--rose-700)}
     .mgc-st.a{background:var(--amber-100);color:var(--amber-700)}
     .mgc-st.x{background:var(--slate-100);color:var(--slate-500)}
+    .mgc-st.e1{background:#FEF3C7;color:#92400E}
+    .mgc-st.e2{background:#FFEDD5;color:#C2410C}
+    .mgc-st.e3{background:#FEE2E2;color:#B91C1C}
+    .mgc-btn{border:1px solid var(--slate-200);background:#fff;border-radius:6px;padding:3px 8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;color:var(--slate-700)}
+    .mgc-btn:hover{background:var(--slate-100)}
+    .mgc-btn.go{border-color:#FCA5A5;color:#B91C1C}
     .mgc-sec{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-family:monospace;background:var(--snde-100);color:var(--snde-700)}
     #v-mgc .mono{font-family:monospace;font-size:12px}
     #v-mgc .trunc{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1032,6 +1104,7 @@ main{max-width:1600px}
     <div class="mgc-sous">
       <button type="button" class="on" data-s="dem">Demandes</button>
       <button type="button" data-s="cn">Conso nulle <span class="mgc-sous-n" id="cnt-cn"></span></button>
+      <button type="button" data-s="suivi">Suivi des cas <span class="mgc-sous-n" id="cnt-suivi"></span></button>
     </div>
 
     <div id="mgc-p-dem">
@@ -1057,6 +1130,18 @@ main{max-width:1600px}
         </div>
       </div>
       <div class="twrap" id="mgc-cn-w"><div class="msg">Chargement…</div></div>
+    </section>
+    </div>
+
+    <div id="mgc-p-suivi" style="display:none">
+    <section class="card">
+      <div class="card-h">
+        <div>
+          <p class="card-t">Suivi des cas suspects — consommation nulle</p>
+          <p class="card-sub" id="mgc-suivi-sub">Étapes : Avertissement → Demande d'explication → Mise à pied. Un cas se signale depuis le sous-onglet « Conso nulle ».</p>
+        </div>
+      </div>
+      <div class="twrap" id="mgc-suivi-w"><div class="msg">Chargement…</div></div>
     </section>
     </div>
   </div>
@@ -1130,11 +1215,12 @@ const LIB_GRAVITE = {
 };
 const LIB_ETAT = {
   FACTURE:"Facturé", CLOTURE:"Clôturé", SAISIE_FINIE:"Saisie finie",
-  EN_COURS:"Saisie en cours", NON_COMMENCE:"Non commencé",
+  EN_COURS:"Saisie en cours", NON_COMMENCE:"Non commencé", NON_OUVERT:"NON OUVERT",
   ABSENT:"Absent du cycle"
 };
 const LIB_URGENCE = {
   EN_RETARD:"Deadline dépassée", DEADLINE_PROCHE:"Deadline proche",
+  NON_OUVERT:"NON OUVERT",
   A_TEMPS:"Dans les délais",
   A_FACTURER:"À facturer",
   A_FACTURER_EN_RETARD:"À facturer, date dépassée",
@@ -1358,9 +1444,10 @@ function ouvrirVue(v){
   document.querySelectorAll(".tabs button").forEach(b=>{
     b.classList.toggle("on", b.getAttribute("data-v") === v);
   });
-  ["baisses","gros","avancement","retards","abonnes"].forEach(x=>{
+  ["baisses","gros","avancement","retards","abonnes","archive"].forEach(x=>{
     document.getElementById("v-"+x).classList.toggle("on", x === v);
   });
+  if(v === "archive") chargerArchive();
   if(v === "gros" && !S.gSynthese) chargerGros();
   if(v === "avancement" && !S.avancement.length) chargerAvancement();
   if(v === "retards" && !S.retards.length) chargerRetards();
@@ -1378,7 +1465,8 @@ function majCompteurs(){
     r=> r.etat === "EN_COURS" || r.etat === "NON_COMMENCE").length;
   document.getElementById("cnt-avancement").textContent =
     S.avancement.length ? n0(enCours) : "0";
-  const aTraiter = ["EN_RETARD", "DEADLINE_PROCHE"];
+  /* Mêmes statuts que la liste « Tous » : les non ouverts comptent aussi. */
+  const aTraiter = ["NON_OUVERT", "EN_RETARD", "DEADLINE_PROCHE"];
   const nbRt = S.retards.length
     ? S.retards.filter(r=>aTraiter.includes(r.urgence)).length
     : (S.rtNb||0);
@@ -1423,7 +1511,9 @@ async function majBandeau(flash){
      reste visible, seul le nombre de non consultées diminue. */
   let c, nonLues = 0;
   const cm = cleMoisCourant();
-  const q = "&cycle=" + cm + (S.zone ? "&zone=" + S.zone : "")
+  /* 27/11/2026 : tous les cycles surveillés, pas seulement le mois en
+     cours (une facturation tardive du cycle précédent alerte aussi). */
+  const q = "&actifs=true" + (S.zone ? "&zone=" + S.zone : "")
           + (S.centre ? "&str_id=" + S.centre : "");
   try{
     c = await jget("/api/alertes/count?only_unack=false" + q);
@@ -1441,7 +1531,8 @@ async function majBandeau(flash){
     document.getElementById("band-t").textContent =
       n0(total) + (total > 1 ? " alertes de baisse de facturation"
                              : " alerte de baisse de facturation")
-      + " — " + MOIS_LIB[cm % 100 - 1] + " " + Math.floor(cm / 100)
+      + " — " + (c.cycles_lib ? "cycles " + c.cycles_lib
+                              : MOIS_LIB[cm % 100 - 1] + " " + Math.floor(cm / 100))
       + (c.seuil_m3 ? " (≥ " + n0(c.seuil_m3) + " m³)" : "")
       + (S.centre ? " — " + nomCentreCourant()
                   : (S.zone ? "" : ", toutes zones"));
@@ -1600,6 +1691,87 @@ function dessinerAlertes(){
 }
 
 /* ============================================================
+   Archive des alertes de baisse
+   ============================================================ */
+const COLS_ARC = [{k:"archived_at", lab:"Archivée le"}]
+  .concat(COLS_A.filter(c=>c.k !== "acknowledged"));
+
+async function chargerArchive(){
+  attente("w-archive");
+  try{
+    const p = new URLSearchParams();
+    if(S.centre) p.set("str_id", S.centre);
+    let rep = await jget("/api/alertes/archive?" + p.toString());
+    if(S.zone) rep = rep.filter(r=>String(r.zone_id) === String(S.zone));
+    S.archive = rep;
+    dessinerArchive();
+  }catch(e){
+    document.getElementById("w-archive").innerHTML =
+      '<div class="msg">'+esc(e.message)+"</div>";
+  }
+}
+
+function dessinerArchive(){
+  const tout = S.archive || [];
+  document.getElementById("cnt-archive").textContent = tout.length ? n0(tout.length) : "";
+  S.triArc = S.triArc || {col:"archived_at", dir:-1};
+  const rows = trier(filtreTexte(tout,
+    ["centre_libelle","secteur_libelle","secteur_num","matricule_releveur","cycle"]), S.triArc);
+  const perdu = rows.reduce((a,r)=> a + ((r.ecart_total||0)<0 ? -r.ecart_total : 0), 0);
+  document.getElementById("sub-archive").textContent =
+    rows.length + " alerte(s) archivée(s) — "
+    + n0(Math.round(perdu)) + " m³ de baisse du volume total";
+  if(!rows.length){
+    document.getElementById("w-archive").innerHTML =
+      '<div class="msg">Aucune alerte archivée.</div>';
+    return;
+  }
+  const corps = rows.map(r=>
+    '<tr class="g-'+esc(r.gravite)+'">'
+    + '<td class="tnum mut">'+hm(r.archived_at)+"</td>"
+    + "<td>"+esc(r.centre_libelle)+"</td>"
+    + '<td class="tnum">'+esc(r.secteur_num)+"</td>"
+    + "<td><b>"+esc(r.secteur_libelle)+"</b></td>"
+    + '<td class="tnum">'+esc(r.matricule_releveur||"—")+"</td>"
+    + '<td class="tnum">'+esc(r.cycle)
+      + (r.comparaison === "N-1" ? ' <span class="mut">(N-1)</span>' : "")+"</td>"
+    + "<td>"+bEtat(r.etat)+"</td>"
+    + '<td class="num tnum">'+n0(r.vol_total_p)+"</td>"
+    + '<td class="num tnum">'+n0(r.vol_total_n)+"</td>"
+    + '<td class="num tnum">'+sgn(r.ecart_total, n0)+"</td>"
+    + '<td class="num tnum">'+sgn(r.ecart_total_pct, v=>NF1.format(v)+" %")+"</td>"
+    + '<td class="num tnum">'+n0(r.vol_p)+"</td>"
+    + '<td class="num tnum">'+n0(r.vol_n)+"</td>"
+    + '<td class="num tnum">'+sgn(r.ecart, n0)+"</td>"
+    + '<td class="num tnum">'+sgn(r.ecart_pct, v=>NF1.format(v)+" %")+"</td>"
+    + "<td>"+bCause(r.cause)+"</td>"
+    + "<td>"+bGravite(r.gravite)+"</td>"
+    + '<td class="tnum mut">'+hm(r.detected_at)+"</td></tr>"
+  ).join("");
+  const w = document.getElementById("w-archive");
+  w.innerHTML = "<table>"+entetes(COLS_ARC,S.triArc,"arc")+"<tbody>"+corps+"</tbody></table>";
+  brancherTri(w, "arc", S.triArc, dessinerArchive);
+}
+
+async function archiverAlertes(btn){
+  if(!confirm("Archiver toutes les alertes de baisse du journal ?\n\n"
+      + "Elles passent dans l'onglet Archive et le bandeau rouge disparaît "
+      + "jusqu'à l'apparition d'une nouvelle alerte.")) return;
+  btn.disabled = true;
+  try{
+    await jpost("/api/alertes/archiver");
+    await majBandeau(false);
+    if(document.getElementById("card-alertes").style.display !== "none")
+      await ouvrirAlertes();
+    ouvrirVue("archive");
+  }catch(e){
+    erreur("Archivage impossible : " + e.message);
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+/* ============================================================
    Bandeau jaune — retards de facturation
    ============================================================ */
 async function majBandeauRetard(flash){
@@ -1611,8 +1783,9 @@ async function majBandeauRetard(flash){
   let nonLus = 0;
   try{
     const qz = S.zone ? "&zone=" + S.zone : "";
-    c = await jget("/api/alertes-retard/count?only_unack=false&cycle=" + cleMois + qz);
-    nonLus = (await jget("/api/alertes-retard/count?only_unack=true&cycle=" + cleMois + qz)).n || 0;
+    /* Temps réel : tous les cycles actifs, pas seulement le mois calendaire. */
+    c = await jget("/api/alertes-retard/count?only_unack=false&actifs=true" + qz);
+    nonLus = (await jget("/api/alertes-retard/count?only_unack=true&actifs=true" + qz)).n || 0;
   }catch(e){ return; }
 
   S.nbRetardNonLus = c.n || 0;
@@ -1667,8 +1840,9 @@ async function consulterRetards(){
    retard sur cette date. */
 const COLS_RT = [
   {k:"urgence", lab:"Statut"},
+  {k:"cycle_key", lab:"Cycle"},
   {k:"centre_libelle", lab:"Centre"},
-  {k:"secteur_libelle", lab:"Secteur"},
+  {k:"secteur_num", lab:"Secteur"},
   {k:"matricule_releveur", lab:"Releveur"},
   {k:"pct_saisie", lab:"Avancement", num:true},
   {k:"parc", lab:"Parc", num:true},
@@ -1680,7 +1854,9 @@ const COLS_RT = [
    c'est la population de l'onglet Retards du dashboard. */
 const GROUPES_RT = [
   {k:"A_TRAITER", lab:"Tous",
-   urgences:["EN_RETARD","DEADLINE_PROCHE"], cls:"rouge"},
+   urgences:["NON_OUVERT","EN_RETARD","DEADLINE_PROCHE"], cls:"rouge"},
+  {k:"NON_OUVERT", lab:"Non ouverts",
+   urgences:["NON_OUVERT"], cls:"rouge"},
   {k:"EN_RETARD", lab:"Deadline dépassée",
    urgences:["EN_RETARD"], cls:"rouge"},
   {k:"DEADLINE_PROCHE", lab:"Deadline proche",
@@ -1713,9 +1889,9 @@ const COLS_AR = [
 async function chargerRetards(){
   /* On charge tous les secteurs du cycle une seule fois : les chips
      filtrent ensuite instantanément, et leurs compteurs sont exacts. */
-  /* Toujours le mois en cours, comme l'onglet Retards du dashboard. */
-  const auj = new Date();
-  const p = new URLSearchParams({cycle: auj.getFullYear()*100 + auj.getMonth() + 1});
+  /* Temps réel : tous les cycles actifs (mois en cours + cycles suivants
+     dont la saisie a commencé), détectés côté serveur. */
+  const p = new URLSearchParams({actifs: "true"});
   if(S.centre) p.set("str_id", S.centre);
   attente("w-retards");
   try{
@@ -1762,12 +1938,15 @@ function dessinerChipsRt(){
 function dessinerRetards(){
   const enRetard = S.retards.filter(r=>r.urgence === "EN_RETARD");
   const proches  = S.retards.filter(r=>r.urgence === "DEADLINE_PROCHE");
-  const tous = enRetard.concat(proches);
+  const nonOuverts = S.retards.filter(r=>r.urgence === "NON_OUVERT");
+  /* Total = même population que la liste « Tous » (non ouverts compris). */
+  const tous = nonOuverts.concat(enRetard, proches);
   const centres = new Set(tous.map(r=>r.centre_code)).size;
 
   document.getElementById("kpis-rt").innerHTML = [
     {cls:(tous.length>0?"danger":"info"), lab:"Total retards",
-     val:n0(tous.length), sub:""},
+     val:n0(tous.length),
+     sub:(nonOuverts.length ? "dont " + n0(nonOuverts.length) + " non ouvert(s)" : "")},
     {cls:(enRetard.length>0?"danger":"info"), lab:"Deadline dépassée",
      val:n0(enRetard.length), sub:""},
     {cls:(proches.length>0?"warn":"info"), lab:"Deadline proche",
@@ -1801,8 +1980,11 @@ function dessinerRetards(){
     '<tr class="clic u-'+esc(r.urgence)+'" data-rt="'
       + esc(r.centre_code)+"|"+esc(r.secteur_code)+'">'
     + "<td>"+bUrgence(r.urgence)+"</td>"
+    + '<td class="tnum">'+esc(r.cycle||"")
+      + (r.sans_cloture ? '<br><span class="mut" style="font-size:11px" title="Saisie commencée dans S_RELEVE, aucune ligne CLOTURE_SECTEUR">hors clôture</span>' : "")
+      + "</td>"
     + "<td><b>"+esc(r.centre_libelle)+"</b></td>"
-    + "<td>"+esc(r.secteur_libelle)+"</td>"
+    + '<td class="tnum" title="'+esc(r.secteur_libelle)+'">'+esc(r.secteur_num)+"</td>"
     + '<td class="tnum mut">'+esc(r.matricule_releveur||"—")+"</td>"
     + '<td class="num">'+barre(r.pct_saisie)+"</td>"
     + '<td class="num tnum">'+n0(r.saisis)+"/"+n0(r.parc)+"</td>"
@@ -2161,8 +2343,11 @@ function dessinerCentres(){
       + (String(r.centre_code) === String(S.centre) ? " sel" : "")
       + '" data-c="'+esc(r.centre_code)+'">'
     + "<td><b>"+esc(r.centre_libelle)+"</b></td>"
-    + '<td class="num"><span class="pastille'+(r.nb_en_baisse>0 ? " on" : "")+'">'
-      + n0(r.nb_en_baisse)+"</span></td>"
+    + '<td class="num"><span class="pastille'+((r.nb_en_baisse_total ?? r.nb_en_baisse)>0 ? " on" : "")+'"'
+      + (r.nb_en_baisse_gc ? ' title="'+n0(r.nb_en_baisse)+' bimestriel(s) + '+n0(r.nb_en_baisse_gc)+' gros consommateur(s) (N-1)"' : "")+'>'
+      + n0(r.nb_en_baisse_total ?? r.nb_en_baisse)+"</span>"
+      + (r.nb_en_baisse_gc ? '<div style="font-size:10px;color:var(--slate-500);white-space:nowrap">dont '+n0(r.nb_en_baisse_gc)+' GC</div>' : "")
+      + "</td>"
     + '<td class="num tnum">'+sgn(r.ecart, n0)+"</td>"
     + '<td class="num tnum">'+sgn(r.ecart_pct, v=>NF1.format(v)+" %")+"</td></tr>"
   ).join("");
@@ -3029,6 +3214,7 @@ function rechargerVueCourante(){
   else if(S.vue === "gros") chargerGros();
   else if(S.vue === "avancement") chargerAvancement();
   else if(S.vue === "retards") chargerRetards();
+  else if(S.vue === "archive") chargerArchive();
   else chargerAbonnes();
 }
 
@@ -3046,6 +3232,7 @@ document.getElementById("in-q").oninput = (ev)=>{
     else if(S.vue === "gros") dessinerGrosSecteurs();
     else if(S.vue === "avancement") dessinerAvancement();
     else if(S.vue === "retards") dessinerRetards();
+    else if(S.vue === "archive") dessinerArchive();
     else if(S.abonnes) dessinerAbonnes();
   }, 220);
 };
@@ -3126,6 +3313,58 @@ document.getElementById("cb-nonlues").onchange = (ev)=>{
 document.getElementById("btn-xls-alertes").onclick = (ev)=>{
   telecharger("/api/export/alertes?" + qsExportAlertes(), ev.currentTarget);
 };
+document.getElementById("btn-rapport-dg").onclick = (ev)=>{
+  /* Rapport DG : suit les filtres Zone / Centre de l'écran */
+  const p = new URLSearchParams({cycle: S.cycle || cleMoisCourant()});
+  if(S.zone) p.set("zone", S.zone);
+  if(S.centre) p.set("str_id", S.centre);
+  telecharger("/api/export/alertes/synthese-dg?" + p.toString(), ev.currentTarget);
+};
+/* ---- Releveurs convoqués : liste modifiable (centre, secteur, matricule, sanction, date) ---- */
+document.getElementById("btn-convoques").onclick = ()=> ouvrirConvoques();
+async function ouvrirConvoques(){
+  let data;
+  try{ data = await fetch("/api/releveurs-convoques", {cache:"no-store"}).then(r=>r.json()); }
+  catch(e){ alert(e.message); return; }
+  const SAN = data.sanctions || ["1er avertissement"];
+  const sel = (v)=> `<select data-k="sanction" style="font:inherit">${SAN.map(s=>`<option ${s===v?"selected":""}>${esc(s)}</option>`).join("")}</select>`;
+  const inp = (k,v,w)=> `<input data-k="${k}" value="${esc(v??"")}" style="font:inherit;width:${w}px">`;
+  const ligne = (l)=> `<tr data-id="${esc(l.id||"")}">
+      <td>${inp("centre_code", l.centre_code, 50)}</td><td>${inp("centre_libelle", l.centre_libelle, 150)}</td>
+      <td>${inp("secteur", l.secteur, 50)}</td>
+      <td>${inp("matricule", l.matricule, 70)}${(l.nb_convocations>1)?` <span title="Nombre de convocations" style="color:#B42318;font-weight:700">×${l.nb_convocations}</span>`:""}</td>
+      <td>${sel(l.sanction)}</td><td><input type="date" data-k="date" value="${esc(l.date||"")}" style="font:inherit"></td>
+      <td>${inp("commentaire", l.commentaire, 170)}</td>
+      <td style="white-space:nowrap">${l.id ? `<button data-act="sauver" class="xls" style="padding:3px 8px">Enregistrer</button> <button data-act="suppr" class="xls" style="padding:3px 8px;color:#B42318">Supprimer</button>`
+                                           : `<button data-act="ajouter" class="xls" style="padding:3px 8px">＋ Ajouter</button>`}</td></tr>`;
+  const ov = document.createElement("div");
+  ov.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center";
+  ov.innerHTML = `<div style="background:#fff;border-radius:12px;padding:18px 20px;max-width:1100px;width:96%;max-height:85vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.25)">
+     <div style="display:flex;align-items:center;margin-bottom:10px"><div style="font-weight:700;font-size:16px">Releveurs déjà convoqués</div>
+       <span style="flex:1"></span><button class="xls" id="cv-fermer">Fermer</button></div>
+     <div style="color:var(--slate-500);font-size:12px;margin-bottom:10px">${(data.lignes||[]).length} releveur(s) convoqué(s). Modifie une ligne puis « Enregistrer » ; la dernière ligne sert à en ajouter un.</div>
+     <table style="border-collapse:collapse;font-size:13px;width:100%"><thead><tr style="text-align:left;color:var(--slate-600)">
+       <th>Centre</th><th>Nom du centre</th><th>Secteur</th><th>Releveur (matricule)</th><th>Sanction</th><th>Date</th><th>Commentaire</th><th></th></tr></thead>
+       <tbody>${(data.lignes||[]).map(ligne).join("")}${ligne({sanction: SAN[0], date: new Date().toISOString().slice(0,10)})}</tbody></table></div>`;
+  document.body.appendChild(ov);
+  const fermer = ()=> ov.remove();
+  ov.querySelector("#cv-fermer").onclick = fermer;
+  ov.addEventListener("click", async (e)=>{
+    if(e.target === ov){ fermer(); return; }
+    const b = e.target.closest("[data-act]"); if(!b) return;
+    const tr = b.closest("tr"), id = tr.getAttribute("data-id"), act = b.getAttribute("data-act");
+    const corps = {}; tr.querySelectorAll("[data-k]").forEach(i=> corps[i.getAttribute("data-k")] = i.value);
+    let url = "/api/releveurs-convoques", methode = "POST";
+    if(act === "sauver"){ url += "/" + id; methode = "PUT"; }
+    if(act === "suppr"){ if(!confirm("Supprimer le releveur " + corps.matricule + " de la liste ?")) return; url += "/" + id; methode = "DELETE"; }
+    try{
+      const r = await fetch(url, {method: methode, headers:{"Content-Type":"application/json"}, body: methode==="DELETE"?undefined:JSON.stringify(corps)});
+      if(!r.ok){ let m="Erreur "+r.status; try{m=(await r.json()).detail||m;}catch(_){} alert(m); return; }
+    }catch(err){ alert(err.message); return; }
+    fermer(); ouvrirConvoques();
+  });
+}
+
 document.getElementById("btn-dg-alertes").onclick = (ev)=>{
   /* Synthèse DG : indépendante des filtres (toutes zones, tous centres). */
   const p = new URLSearchParams({cycle: cleMoisCourant()});
@@ -3161,15 +3400,22 @@ document.getElementById("btn-fermer-al-retard").onclick = ()=>{
 document.getElementById("btn-xls-rt").onclick = (ev)=>{
   /* Le classeur contient de toute façon une feuille par situation ;
      on ne restreint que si une situation unique est sélectionnée. */
-  const p = qsCycle();
+  const p = qsCycle({actifs: "true"});
   if(S.secteur) p.set("sect_id", S.secteur);
   const g = groupeRt();
   if(g.urgences && g.urgences.length === 1) p.set("urgence", g.urgences[0]);
   telecharger("/api/export/retards?"+p.toString(), ev.currentTarget);
 };
 document.getElementById("bandr-voir").onclick = consulterRetards;
+document.getElementById("btn-archiver").onclick = (ev)=> archiverAlertes(ev.currentTarget);
+document.getElementById("band-archiver").onclick = (ev)=> archiverAlertes(ev.currentTarget);
+document.getElementById("btn-xls-archive").onclick = (ev)=>{
+  const p = new URLSearchParams();
+  if(S.centre) p.set("str_id", S.centre);
+  telecharger("/api/export/alertes/archive?"+p.toString(), ev.currentTarget);
+};
 document.getElementById("bandr-xls").onclick = (ev)=>{
-  telecharger("/api/export/retards?"+qsCycle({urgence:"EN_RETARD"}).toString(),
+  telecharger("/api/export/retards?"+qsCycle({urgence:"EN_RETARD", actifs:"true"}).toString(),
               ev.currentTarget);
 };
 
@@ -3282,11 +3528,29 @@ document.getElementById("band-xls").onclick = (ev)=>{
       ? " " + String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0") : "";
     return j + h;
   };
+  // Cellule « Calibre » (Mutation GC). Changement de compteur : calibre du
+  // compteur posé. Résiliation : aucun compteur n'est posé ; le calibre est celui
+  // du compteur DÉPOSÉ, et une baisse de calibre date d'une intervention
+  // antérieure (date de pose affichée).
+  function celluleCalibre(r, resil){
+    const dt = r.DATE_CALIBRE ? fmtDate(r.DATE_CALIBRE) : "";
+    const baisse = r.CALIBRE!=null && r.CALIBRE_ANCIEN!=null && +r.CALIBRE < +r.CALIBRE_ANCIEN;
+    const titre = (resil ? "Résiliation : compteur déposé de calibre " + (r.CALIBRE ?? "?")
+                         : "Calibre du compteur posé : " + (r.CALIBRE ?? "?"))
+      + (r.CALIBRE_ANCIEN!=null ? " — calibre précédent : " + r.CALIBRE_ANCIEN : "")
+      + (dt ? " — compteur actuel posé le " + dt : "");
+    let h = r.CALIBRE!=null ? esc(r.CALIBRE) + (resil ? ' <span style="color:var(--slate-400)">(déposé)</span>' : "") : "—";
+    if(baisse) h += ' <span style="color:#B3261E;font-weight:700">▼ ' + esc(r.CALIBRE_ANCIEN) + '→' + esc(r.CALIBRE)
+        + (resil && dt ? ' <span style="font-weight:400">le ' + dt + '</span>' : "") + '</span>';
+    return `<td class="mono" style="white-space:nowrap" title="${esc(titre)}">${h}</td>`;
+  }
+
 
   const COLS = [
     ["NATURE","Type"],["NUM_DEMANDE","Num Demande"],["REF_ABONNEMENT","Réf Abo"],["CLIENT","Client"],
     ["TYPE_DEMANDE","Type Demande"],["STATUT","Statut"],["DATE_DEMANDE","Date"],
-    ["CENTRE","Centre"],["SECTEUR","Secteur"],["NUM_COMPTEUR","Num Compteur"],
+    ["CENTRE","Centre"],["SECTEUR","Secteur"],["NUM_COMPTEUR","Num Compteur"],["CALIBRE","Calibre"],
+    ["NUM_FACTURE","N° facture"],["DATE_FACTURE","Date facture"],["CONSO_FACTURE","Conso"],
     ["CREE_PAR","Créé par"],["MATRICULE_AGENT","Agent"],["ADRESSE","Adresse"]
   ];
 
@@ -3421,8 +3685,12 @@ document.getElementById("band-xls").onclick = (ev)=>{
         <td class="trunc">${esc(r.CENTRE)}</td>
         <td><span class="mgc-sec">${esc(r.SECTEUR)}</span></td>
         <td class="mono">${esc(r.NUM_COMPTEUR)||"—"}</td>
+        ${celluleCalibre(r, r.NATURE === "Résiliation")}
+        <td class="mono">${esc(r.NUM_FACTURE)||"—"}</td>
+        <td style="white-space:nowrap">${r.DATE_FACTURE ? fmtDate(r.DATE_FACTURE) : "—"}</td>
+        <td class="mono">${r.CONSO_FACTURE ?? "—"}</td>
         <td>${esc(r.CREE_PAR)||"—"}</td>
-        <td class="mono">${r.MATRICULE_AGENT?esc(r.MATRICULE_AGENT)+(r.NOM_AGENT?" — "+esc(r.NOM_AGENT):""):"—"}</td>
+        <td class="mono">${r.MATRICULE_AGENT?esc(r.MATRICULE_AGENT):"—"}</td>
         <td class="trunc" title="${esc(r.ADRESSE)}">${esc(r.ADRESSE)||"—"}</td>
       </tr>`;
     }).join("");
@@ -3481,7 +3749,7 @@ document.getElementById("band-xls").onclick = (ev)=>{
     // hier + aujourd'hui : rien n'est perdu si le réseau a coupé autour de minuit
     const auj = new Date(), hier = new Date(Date.now() - 864e5);
     try{
-      const r = await fetch("/api/mutation-gc?date_debut=" + iso(hier) + "&date_fin=" + iso(auj), {cache:"no-store"});
+      const r = await fetch("/api/mutation-gc?avec_facture=false&date_debut=" + iso(hier) + "&date_fin=" + iso(auj), {cache:"no-store"});
       if(!r.ok) return;                       // erreur serveur : on garde la pastille telle quelle
       const rows = (await r.json()).rows || [];
       let ajout = false;
@@ -3540,15 +3808,35 @@ document.getElementById("band-xls").onclick = (ev)=>{
   /* ---- Sous-onglet « Conso nulle » ---- */
   const CN = {rows: [], tri: {col: "DATE_DEMANDE", asc: false}, sous: "dem"};
   const COLS_CN = [
-    ["TYPE_DEMANDE","Type"],["NUM_DEMANDE","Num Demande"],["DATE_DEMANDE","Date demande"],["REF_ABONNEMENT","Réf Abo"],
-    ["CLIENT","Client"],["CENTRE","Centre"],["SECTEUR","Secteur"],["NUM_COMPTEUR","Num Compteur"],
+    ["SUIVI","Suivi"],["TYPE_DEMANDE","Type"],["NUM_DEMANDE","Num Demande"],["DATE_DEMANDE","Date demande"],["REF_ABONNEMENT","Réf Abo"],
+    ["CLIENT","Client"],["CENTRE","Centre"],["SECTEUR","Secteur"],["NUM_COMPTEUR","Num Compteur"],["CALIBRE","Calibre"],
     ["MATRICULE_AGENT","Agent"],["NUM_FACTURE","N° facture mutation"],["DATE_FACTURE","Date facture"],["DELAI_JOURS","Délai"],
     ["CONSOMMATION","Conso"],["MONTANT","Montant"],["INDEX_DEBUT","Index début"],
-    ["INDEX_FIN","Index fin"],["FACTURE_PRECEDENTE","Facture précédente"]
+    ["INDEX_FIN","Index fin"],["FACTURE_PRECEDENTE","Facture précédente"],["FACTURE_SUIVANTE","Facture après mutation"],["PHOTO","Photo"]
   ];
   const nf = (v)=> v===null||v===undefined||v==="" ? "—" : Number(v).toLocaleString("fr-FR");
 
+  // Photo fournie (Oui / Non) par anomalie : enregistrée côté serveur, reprise dans la Synthèse DG
+  let PHOTOS = {};
+  async function chargerPhotos(){
+    try{ PHOTOS = await fetch("/api/mutation-gc/photos", {cache:"no-store"}).then(r=>r.json()); }catch(e){ PHOTOS = {}; }
+  }
+  document.addEventListener("change", async (ev)=>{
+    const s = ev.target.closest && ev.target.closest("select[data-photo]");
+    if(!s) return;
+    const num = s.getAttribute("data-photo");
+    try{
+      const r = await fetch("/api/mutation-gc/photos/" + encodeURIComponent(num),
+        {method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify({photo: s.value})});
+      if(!r.ok) throw new Error("Erreur " + r.status);
+      PHOTOS[num] = s.value;
+      s.style.cssText = "font:inherit;padding:2px 4px;border-radius:6px;border:1px solid var(--slate-200);" +
+        (s.value === "Oui" ? "background:#DCFCE7;color:#166534;font-weight:700" : "");
+    }catch(e){ alert(e.message); }
+  });
+
   async function chargerCN(){
+    await chargerPhotos();
     if(CN.sous === "cn" && !CN.rows.length) $("mgc-cn-w").innerHTML = '<div class="msg">Chargement…</div>';
     try{
       const r = await fetch("/api/mutation-gc/conso-nulle?" + params(), {cache:"no-store"});
@@ -3585,6 +3873,7 @@ document.getElementById("band-xls").onclick = (ev)=>{
     const ar = (c)=> CN.tri.col === c ? `<span class="ar">${CN.tri.asc?"▲":"▼"}</span>` : "";
     const th = COLS_CN.map(([c,l])=>`<th data-c="${c}">${l}${ar(c)}</th>`).join("");
     const tb = rows.map(r=>`<tr class="g-FORTE">
+        <td>${celluleSuivi(r)}</td>
         <td><span class="mgc-st ${r.TYPE_DEMANDE === "Résiliation" ? "x" : "a"}">${esc(r.TYPE_DEMANDE)||"—"}</span></td>
         <td class="mono">${esc(r.NUM_DEMANDE)}</td>
         <td style="white-space:nowrap">${fmtDate(r.DATE_DEMANDE)}</td>
@@ -3593,7 +3882,8 @@ document.getElementById("band-xls").onclick = (ev)=>{
         <td class="trunc">${esc(r.CENTRE)}</td>
         <td><span class="mgc-sec">${esc(r.SECTEUR)}</span></td>
         <td class="mono">${esc(r.NUM_COMPTEUR)||"—"}</td>
-        <td class="mono">${r.MATRICULE_AGENT?esc(r.MATRICULE_AGENT)+(r.NOM_AGENT?" — "+esc(r.NOM_AGENT):""):"—"}</td>
+        ${celluleCalibre(r, r.TYPE_DEMANDE === "Résiliation")}
+        <td class="mono">${r.MATRICULE_AGENT?esc(r.MATRICULE_AGENT):"—"}</td>
         <td class="mono">${esc(r.NUM_FACTURE)||"—"}</td>
         <td style="white-space:nowrap">${fmtDate(r.DATE_FACTURE)}</td>
         <td>${r.DELAI_JOURS ?? "—"} j</td>
@@ -3602,11 +3892,22 @@ document.getElementById("band-xls").onclick = (ev)=>{
         <td style="text-align:right">${nf(r.INDEX_DEBUT)}</td>
         <td style="text-align:right">${nf(r.INDEX_FIN)}</td>
         <td>${esc(r.FACTURE_PRECEDENTE)||"—"}</td>
+        <td style="white-space:nowrap">${r.FACT_SUIV_TYPE ? esc(r.FACT_SUIV_TYPE) + ' <span class="mono">' + esc(r.FACT_SUIV_NUM||"") + '</span> · ' + fmtDate(r.FACT_SUIV_DATE) + ' · <b>' + nf(r.FACT_SUIV_CONSO) + ' m³</b>' : '<span style="color:var(--slate-400)">pas encore émise</span>'}</td>
+        <td><select data-photo="${esc(r.NUM_DEMANDE)}" style="font:inherit;padding:2px 4px;border-radius:6px;border:1px solid var(--slate-200);${(PHOTOS[String(r.NUM_DEMANDE)]||"Non")==="Oui"?"background:#DCFCE7;color:#166534;font-weight:700":""}"><option ${(PHOTOS[String(r.NUM_DEMANDE)]||"Non")==="Non"?"selected":""}>Non</option><option ${(PHOTOS[String(r.NUM_DEMANDE)]||"Non")==="Oui"?"selected":""}>Oui</option></select></td>
       </tr>`).join("");
     $("mgc-cn-w").innerHTML = `<table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table>`;
   }
 
-  $("mgc-cn-w").addEventListener("click", (ev)=>{
+  $("mgc-cn-w").addEventListener("click", async (ev)=>{
+    const sig = ev.target.closest("[data-sig]");
+    if(sig){
+      const r = CN.rows.find(x=> String(x.NUM_DEMANDE) === sig.getAttribute("data-sig"));
+      if(!r) return;
+      const com = prompt("Enregistrer la demande " + r.NUM_DEMANDE + " comme cas suspect.\nÉtape 1 : Avertissement à l'agent " + (r.MATRICULE_AGENT||"?") + ".\n\nCommentaire (facultatif) :", "");
+      if(com === null) return;
+      await appelSuivi("/api/mutation-gc/suivi", {...r, COMMENTAIRE: com});
+      return;
+    }
     const th = ev.target.closest("th[data-c]");
     if(!th) return;
     const c = th.getAttribute("data-c");
@@ -3614,15 +3915,166 @@ document.getElementById("band-xls").onclick = (ev)=>{
     dessinerCN();
   });
 
+  /* ---- Sous-onglet « Suivi des cas » : Avertissement → Demande d'explication → Mise à pied ---- */
+  const SV = {cas: [], parNum: {}};
+  const ETAPE_CLS = {AVERTISSEMENT:"e1", DEMANDE_EXPLICATION:"e2", MISE_A_PIED:"e3", CLOS:"x"};
+  const ETAPE_SUIV = {AVERTISSEMENT:"Demande d'explication", DEMANDE_EXPLICATION:"Mise à pied"};
+  const pillEtape = (c)=> `<span class="mgc-st ${ETAPE_CLS[c.ETAPE]||"a"}">${esc(c.ETAPE_LIBELLE||c.ETAPE)}</span>`;
+
+  function celluleSuivi(r){
+    const c = SV.parNum[String(r.NUM_DEMANDE)];
+    if(c) return pillEtape(c);
+    return `<button type="button" class="mgc-btn go" data-sig="${esc(r.NUM_DEMANDE)}" title="Enregistrer comme cas suspect (étape 1 : avertissement)">⚠ Signaler</button>`;
+  }
+
+  async function appelSuivi(url, corps){
+    try{
+      const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(corps||{})});
+      if(!r.ok){ let m = "Erreur " + r.status; try{ m = (await r.json()).detail || m; }catch(e){} alert(m); }
+    }catch(e){ alert(e.message); }
+    await chargerSuivi();
+  }
+
+  async function chargerSuivi(){
+    try{
+      const r = await fetch("/api/mutation-gc/suivi", {cache:"no-store"});
+      if(!r.ok) throw new Error("Erreur " + r.status);
+      SV.cas = (await r.json()).cas || [];
+      SV.parNum = Object.fromEntries(SV.cas.map(c=>[String(c.NUM_DEMANDE), c]));
+      dessinerSuivi();
+      if(CN.rows.length) dessinerCN();
+    }catch(e){
+      $("mgc-suivi-w").innerHTML = '<div class="msg">' + esc(e.message) + '</div>';
+    }
+  }
+
+  function dessinerSuivi(){
+    const ce = $("mgc-centre").value, q = $("mgc-q").value.trim().toLowerCase();
+    const base = SV.cas.filter(c=> zoneOk(c.ZONE_ID));
+    const enCours = base.filter(c=> c.ETAPE !== "CLOS").length;
+    $("cnt-suivi").textContent = enCours ? String(enCours) : "";
+    const rows = base.filter(c=> (!ce || String(c.STR_ID) === ce) &&
+      (!q || ["NUM_DEMANDE","CLIENT","CENTRE","MATRICULE_AGENT","REF_ABONNEMENT","ETAPE_LIBELLE"].some(k=> String(c[k]??"").toLowerCase().includes(q))));
+    const n = (e)=> rows.filter(c=>c.ETAPE===e).length;
+    $("mgc-suivi-sub").textContent = rows.length + " cas — " + n("AVERTISSEMENT") + " avertissement(s), " +
+      n("DEMANDE_EXPLICATION") + " demande(s) d'explication, " + n("MISE_A_PIED") + " mise(s) à pied, " + n("CLOS") + " clos. " +
+      "Un cas se signale depuis le sous-onglet « Conso nulle » (bouton ⚠ Signaler).";
+    if(!rows.length){
+      $("mgc-suivi-w").innerHTML = '<div class="msg">Aucun cas enregistré.</div>';
+      return;
+    }
+    const tb = rows.map(c=>{
+      const suiv = ETAPE_SUIV[c.ETAPE];
+      const act = (c.ETAPE === "CLOS" ? "" :
+        (suiv ? `<button type="button" class="mgc-btn go" data-suiv="${esc(c.NUM_DEMANDE)}">→ ${esc(suiv)}</button> ` : "") +
+        `<button type="button" class="mgc-btn" data-clore="${esc(c.NUM_DEMANDE)}">Clore</button> `) +
+        `<button type="button" class="mgc-btn" data-modif="${esc(c.NUM_DEMANDE)}" title="Modifier l'étape, les dates, l'agent, les commentaires">✎ Modifier</button>`;
+      const rec = c.NB_CAS_AGENT > 1 ? ` <span class="mgc-st e3" title="Nombre de cas enregistrés pour cet agent">${c.NB_CAS_AGENT} cas</span>` : "";
+      return `<tr>
+        <td>${pillEtape(c)}</td>
+        <td class="mono">${esc(c.NUM_DEMANDE)}</td>
+        <td><span class="mgc-st ${c.TYPE_DEMANDE === "Résiliation" ? "x" : "a"}">${esc(c.TYPE_DEMANDE)||"—"}</span></td>
+        <td class="trunc" title="${esc(c.CLIENT)}">${esc(c.CLIENT)}</td>
+        <td class="trunc">${esc(c.CENTRE)}</td>
+        <td><span class="mgc-sec">${esc(c.SECTEUR)}</span></td>
+        <td class="mono">${esc(c.MATRICULE_AGENT)||"—"}${rec}</td>
+        <td class="mono">${esc(c.NUM_FACTURE)||"—"}</td>
+        <td><b style="color:var(--rose-700)">${nf(c.CONSOMMATION)}</b></td>
+        <td style="white-space:nowrap">${c.DATE_AVERTISSEMENT ? fmtDate(c.DATE_AVERTISSEMENT) : "—"}</td>
+        <td style="white-space:nowrap">${c.DATE_DEMANDE_EXPLICATION ? fmtDate(c.DATE_DEMANDE_EXPLICATION) : "—"}</td>
+        <td style="white-space:nowrap">${c.DATE_MISE_A_PIED ? fmtDate(c.DATE_MISE_A_PIED) : "—"}</td>
+        <td class="trunc" title="${esc(c.DERNIER_COMMENTAIRE)}">${esc(c.DERNIER_COMMENTAIRE)||"—"}</td>
+        <td style="white-space:nowrap">${act}</td>
+      </tr>`;
+    }).join("");
+    $("mgc-suivi-w").innerHTML = `<table><thead><tr><th>Étape</th><th>N° demande</th><th>Type</th><th>Client</th><th>Centre</th><th>Secteur</th><th>Agent</th><th>N° facture</th><th>Conso</th><th>Avertissement</th><th>Explication demandée</th><th>Mise à pied</th><th>Dernier commentaire</th><th>Actions</th></tr></thead><tbody>${tb}</tbody></table>`;
+  }
+
+  $("mgc-suivi-w").addEventListener("click", async (ev)=>{
+    const b1 = ev.target.closest("[data-suiv]"), b2 = ev.target.closest("[data-clore]"), b3 = ev.target.closest("[data-modif]");
+    if(b3){ ouvrirEdition(SV.parNum[b3.getAttribute("data-modif")]); return; }
+    if(b1){
+      const num = b1.getAttribute("data-suiv"), c = SV.parNum[num];
+      const com = prompt("Demande " + num + " — agent " + (c.MATRICULE_AGENT||"?") + "\nPasser à l'étape : " + ETAPE_SUIV[c.ETAPE] + "\n\nCommentaire (facultatif) :", "");
+      if(com === null) return;
+      await appelSuivi("/api/mutation-gc/suivi/" + encodeURIComponent(num) + "/suivante", {commentaire: com});
+    } else if(b2){
+      const num = b2.getAttribute("data-clore");
+      const com = prompt("Clore le cas " + num + "\nMotif (obligatoire) — ex. explication acceptée, sanction exécutée, erreur de relevé :", "");
+      if(com === null) return;
+      if(!com.trim()){ alert("Le motif est obligatoire."); return; }
+      await appelSuivi("/api/mutation-gc/suivi/" + encodeURIComponent(num) + "/clore", {commentaire: com});
+    }
+  });
+
+  /* Fenêtre « Modifier un cas » : étape libre (retour arrière, réouverture),
+     dates et commentaires de chaque étape, agent ; suppression d'un cas signalé
+     par erreur. */
+  const LIB_ETAPES = [["AVERTISSEMENT","Avertissement"],["DEMANDE_EXPLICATION","Demande d'explication"],
+                      ["MISE_A_PIED","Mise à pied"],["CLOS","Clos"]];
+  function ouvrirEdition(c){
+    if(!c) return;
+    const h = Object.fromEntries((c.HISTORIQUE||[]).map(x=>[x.etape, x]));
+    const val = (e)=> h[e] && h[e].date ? String(h[e].date).replace(" ","T").slice(0,16) : "";
+    const lignesEtapes = LIB_ETAPES.map(([e,l])=>`
+      <tr><td style="padding:4px 8px 4px 0;font-weight:600">${l}</td>
+        <td><input type="datetime-local" data-d="${e}" value="${val(e)}" style="font:inherit"></td>
+        <td><input type="text" data-c="${e}" value="${esc((h[e]&&h[e].commentaire)||"")}" placeholder="commentaire" style="font:inherit;width:260px"></td></tr>`).join("");
+    const ov = document.createElement("div");
+    ov.id = "mgc-edit-ov";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center";
+    ov.innerHTML = `<div style="background:#fff;border-radius:12px;padding:18px 20px;max-width:680px;width:95%;box-shadow:0 10px 40px rgba(0,0,0,.25)">
+      <div style="font-weight:700;font-size:16px;margin-bottom:4px">Modifier le cas ${esc(c.NUM_DEMANDE)}</div>
+      <div style="color:var(--slate-500);font-size:12px;margin-bottom:12px">${esc(c.CLIENT||"")} — ${esc(c.CENTRE||"")}</div>
+      <label style="display:block;margin-bottom:8px">Étape actuelle :
+        <select id="ed-etape" style="font:inherit;margin-left:6px">${LIB_ETAPES.map(([e,l])=>`<option value="${e}" ${e===c.ETAPE?"selected":""}>${l}</option>`).join("")}</select></label>
+      <label style="display:block;margin-bottom:10px">Agent (matricule) :
+        <input id="ed-agent" type="text" value="${esc(c.MATRICULE_AGENT||"")}" style="font:inherit;margin-left:6px;width:120px"></label>
+      <table style="border-collapse:collapse;font-size:13px">${lignesEtapes}</table>
+      <div style="color:var(--slate-500);font-size:12px;margin-top:6px">Les étapes au-delà de l'étape choisie sont effacées. Une date vide = date actuelle conservée. Pour « Clos », le commentaire = motif (obligatoire).</div>
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button type="button" class="mgc-btn go" id="ed-suppr">Supprimer le cas</button>
+        <span style="flex:1"></span>
+        <button type="button" class="mgc-btn" id="ed-annuler">Annuler</button>
+        <button type="button" class="mgc-btn" id="ed-ok" style="background:var(--snde-700,#0A2A4E);color:#fff;border-color:transparent">Enregistrer</button>
+      </div></div>`;
+    document.body.appendChild(ov);
+    const fermer = ()=> ov.remove();
+    ov.addEventListener("click", (e)=>{ if(e.target === ov) fermer(); });
+    ov.querySelector("#ed-annuler").onclick = fermer;
+    ov.querySelector("#ed-suppr").onclick = async ()=>{
+      if(!confirm("Supprimer définitivement le cas " + c.NUM_DEMANDE + " du registre ?")) return;
+      try{
+        const r = await fetch("/api/mutation-gc/suivi/" + encodeURIComponent(c.NUM_DEMANDE), {method:"DELETE"});
+        if(!r.ok){ let m="Erreur "+r.status; try{m=(await r.json()).detail||m;}catch(e){} alert(m); return; }
+      }catch(e){ alert(e.message); return; }
+      fermer(); await chargerSuivi();
+    };
+    ov.querySelector("#ed-ok").onclick = async ()=>{
+      const DATES = {}, COMMENTAIRES = {};
+      ov.querySelectorAll("[data-d]").forEach(i=>{ if(i.value) DATES[i.getAttribute("data-d")] = i.value; });
+      ov.querySelectorAll("[data-c]").forEach(i=>{ COMMENTAIRES[i.getAttribute("data-c")] = i.value; });
+      const corps = {ETAPE: ov.querySelector("#ed-etape").value, MATRICULE_AGENT: ov.querySelector("#ed-agent").value, DATES, COMMENTAIRES};
+      try{
+        const r = await fetch("/api/mutation-gc/suivi/" + encodeURIComponent(c.NUM_DEMANDE),
+          {method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(corps)});
+        if(!r.ok){ let m="Erreur "+r.status; try{m=(await r.json()).detail||m;}catch(e){} alert(m); return; }
+      }catch(e){ alert(e.message); return; }
+      fermer(); await chargerSuivi();
+    };
+  }
+
   function choisirSous(s){
     CN.sous = s;
     document.querySelectorAll(".mgc-sous button").forEach(b=>b.classList.toggle("on", b.getAttribute("data-s") === s));
     $("mgc-p-dem").style.display = s === "dem" ? "" : "none";
     $("mgc-p-cn").style.display  = s === "cn"  ? "" : "none";
+    $("mgc-p-suivi").style.display = s === "suivi" ? "" : "none";
     $("mgc-statut").style.display = s === "dem" ? "" : "none";   // sans objet pour la conso nulle
     $("mgc-syn").style.display = s === "cn" ? "" : "none";
     $("mgc-xls").style.marginLeft = s === "cn" ? "0" : "auto";
     if(s === "cn") dessinerCN();
+    if(s === "suivi") dessinerSuivi();
   }
   document.querySelectorAll(".mgc-sous button").forEach(b=>
     b.addEventListener("click", ()=> choisirSous(b.getAttribute("data-s"))));
@@ -3630,6 +4082,9 @@ document.getElementById("band-xls").onclick = (ev)=>{
   // Les filtres existants s'appliquent aussi à la liste des anomalies
   $("mgc-centre").addEventListener("change", dessinerCN);
   $("mgc-q").addEventListener("input", dessinerCN);
+  $("mgc-centre").addEventListener("change", ()=> dessinerSuivi());
+  $("mgc-q").addEventListener("input", ()=> dessinerSuivi());
+  $("sel-zone").addEventListener("change", ()=> setTimeout(dessinerSuivi, 0));
   $("sel-zone").addEventListener("change", ()=> setTimeout(dessinerCN, 0));
   const chargerDem = $("mgc-go").onclick;
   $("mgc-go").onclick = ()=>{ chargerDem(); chargerCN(); };
@@ -3637,6 +4092,7 @@ document.getElementById("band-xls").onclick = (ev)=>{
   $("mgc-d2").addEventListener("change", chargerCN);
   const xlsDem = $("mgc-xls").onclick;
   $("mgc-xls").onclick = ()=>{
+    if(CN.sous === "suivi"){ window.location.href = "/api/mutation-gc/suivi/export"; return; }
     if(CN.sous !== "cn") return xlsDem();
     const p = params();
     if($("mgc-centre").value) p.set("str_id", $("mgc-centre").value);
@@ -3651,9 +4107,324 @@ document.getElementById("band-xls").onclick = (ev)=>{
   };
   setInterval(()=>{ if(typeof S !== "undefined" && S.vue === "mgc") chargerCN(); }, INTERVALLE_MS);
   chargerCN();
+  chargerSuivi();
 
   chargerCentres();
 })();
 </script>
+
+<!-- ====================================================== -->
+<!-- Script — onglet Contrôle facturation (indépendant)     -->
+<!-- ====================================================== -->
+<style>
+  .cf-b{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;
+        border:1px solid transparent;white-space:nowrap}
+  .cf-NONFACTURE{background:#fde2e1;color:#9b1c1c;border-color:#fbc4c2}
+  .cf-ABANDONNE{background:#b42318;color:#fff}
+  .cf-PARTIEL{background:#fff2cc;color:#8a5a00;border-color:#fde68a}
+  .cf-ESTIME{background:#fce4d6;color:#9a3412;border-color:#fdba8c}
+  .cf-DECALE{background:#fff9db;color:#7c5c00;border-color:#fde68a}
+  .cf-ATTENTE{background:#eef3fa;color:#1e4f86;border-color:#c7d9ee}
+  .cf-OK{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
+  .cf-PARITE{background:#ede7f6;color:#5b21b6;border-color:#d6c8f0}
+  .cf-REDEC{background:#e0f2f1;color:#0f5e57;border-color:#b2dfdb}
+  .cf-JAMAIS{background:#7a1d14;color:#fff}
+  .cf-GRIS{background:#f1f5f9;color:#64748b;border-color:#e2e8f0}
+  #cf-chips button{border-radius:999px;font-size:12px;padding:4px 11px}
+  #cf-chips button.on{background:var(--snde-600);color:#fff;border-color:var(--snde-600)}
+  #w-controle tr.cf-l{cursor:pointer}
+  #w-controle tr.cf-l:hover td{background:var(--snde-50)}
+  #w-controle tr.cf-l.ouvert td{background:var(--snde-50);font-weight:600}
+  #w-controle tr.cf-det > td{background:#fbfdff;padding:12px 16px 16px;border-bottom:2px solid var(--snde-200)}
+  .cf-expl{font-size:13px;line-height:1.55;color:var(--slate-700);margin:0 0 10px;max-width:1100px}
+  .cf-hist{font-size:12px;width:auto;border:1px solid var(--slate-200)}
+  .cf-hist th{background:var(--slate-50);padding:5px 8px;font-size:10.5px;text-transform:uppercase;
+              color:var(--slate-500);position:static}
+  .cf-hist td{padding:4px 8px;border-top:1px solid var(--slate-100);white-space:nowrap}
+  .cf-hist tr.ref td{background:#eaf3fb}
+  .cf-hist tr.att td{background:#fdecec}
+  .cf-hist tr.cur td{font-weight:700}
+  .cf-leg{font-size:11px;color:var(--slate-400);margin-top:6px}
+  .cf-leg span{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px -1px 10px}
+</style>
+<script>
+(function(){
+  const $ = (id)=>document.getElementById(id);
+  if(!$("v-controle")) return;
+  const esc = (v)=> v===null||v===undefined ? "" :
+    String(v).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const n0 = (v)=> (v===null||v===undefined||isNaN(v)) ? "—" : Math.round(Number(v)).toLocaleString("fr-FR");
+  const libK = (k)=> k ? String(k % 100).padStart(2,"0") + "/" + Math.floor(k / 100) : "—";
+  const jour = (s)=>{ if(!s) return "—"; const d = new Date(s); return isNaN(d) ? esc(s) : d.toLocaleDateString("fr-FR"); };
+  const CLS = {"NON FACTURÉ":"cf-NONFACTURE","ABANDONNÉ":"cf-ABANDONNE","PARTIEL":"cf-PARTIEL",
+    "FACTURÉ EN ESTIMÉ":"cf-ESTIME","DÉCALÉ":"cf-DECALE","EN ATTENTE":"cf-ATTENTE",
+    "PARITÉ CHANGÉE":"cf-PARITE","REDÉCOUPÉ":"cf-REDEC","JAMAIS FACTURÉ":"cf-JAMAIS",
+    "Facturé":"cf-OK","Facturé (autre secteur)":"cf-OK","Pas encore dû":"cf-GRIS","VIDÉ":"cf-GRIS"};
+  const SUSPECTS = new Set(["NON FACTURÉ","ABANDONNÉ","JAMAIS FACTURÉ","PARTIEL","FACTURÉ EN ESTIMÉ","DÉCALÉ","EN ATTENTE","PARITÉ CHANGÉE","REDÉCOUPÉ"]);
+  const FILTRES = [
+    ["SUSPECTS","Tous les cas", r=>SUSPECTS.has(r.STATUT)],
+    ["NON FACTURÉ","Non facturés", r=>r.STATUT==="NON FACTURÉ"],
+    ["ABANDONNÉ","Abandonnés", r=>r.STATUT==="ABANDONNÉ"],
+    ["JAMAIS FACTURÉ","Jamais facturés", r=>r.STATUT==="JAMAIS FACTURÉ"],
+    ["PARTIEL","Partiels", r=>r.STATUT==="PARTIEL"],
+    ["FACTURÉ EN ESTIMÉ","Facturés en estimé", r=>r.STATUT==="FACTURÉ EN ESTIMÉ"],
+    ["DÉCALÉ","Décalés N+1", r=>r.STATUT==="DÉCALÉ"],
+    ["EN ATTENTE","Échéance à venir", r=>r.STATUT==="EN ATTENTE"],
+    ["PARITÉ CHANGÉE","Parité changée", r=>r.STATUT==="PARITÉ CHANGÉE"],
+    ["REDÉCOUPÉ","Redécoupés", r=>r.STATUT==="REDÉCOUPÉ"],
+    ["OK","Facturés", r=>String(r.STATUT).startsWith("Facturé") && r.STATUT!=="FACTURÉ EN ESTIMÉ"],
+    ["PAS","Pas encore dus / vidés", r=>r.STATUT==="Pas encore dû" || r.STATUT==="VIDÉ"]
+  ];
+  const C = {data:null, filtre:"SUSPECTS", ouverts:new Set(), tri:{col:null, dir:1}, timer:null};
+
+  /* ---- Bascule d'onglet (même principe que Mutation GC) ---- */
+  const carte = (()=>{ const s = $("sel-annee"); return s ? s.closest("section.card") : null; })();
+  function sync(v){
+    const on = v === "controle";
+    $("v-controle").classList.toggle("on", on);
+    if(on){ if(carte) carte.style.display = "none"; if(!C.data) charger(); }
+  }
+  if(typeof ouvrirVue === "function"){
+    const orig = ouvrirVue;
+    ouvrirVue = function(v){ orig(v); sync(v); };
+  }
+  if(typeof rechargerVueCourante === "function"){
+    const origR = rechargerVueCourante;
+    rechargerVueCourante = function(){ if(typeof S !== "undefined" && S.vue === "controle") return; origR(); };
+  }
+
+  /* ---- Données ---- */
+  async function charger(){
+    if(!C.data) $("w-controle").innerHTML =
+      '<div class="msg" style="padding:40px 0">Calcul du contrôle en cours (base locale)…</div>';
+    try{
+      const r = await fetch("/api/controle-facturation");
+      const d = await r.json();
+      C.data = d && !d.vide ? d : null;
+    }catch(e){ C.data = null; }
+    remplirFiltres();
+    dessiner();
+    suivreEtat(true);
+  }
+
+  async function suivreEtat(silencieux){
+    let e;
+    try{ e = await (await fetch("/api/controle-facturation/etat")).json(); }catch(x){ return; }
+    const box = $("cf-progress"), btn = $("cf-lancer");
+    if(e.en_cours){
+      box.style.display = "";
+      btn.disabled = true;
+      const pct = e.nb_centres ? Math.round(100 * e.centre_i / e.nb_centres) : 0;
+      $("cf-prog-b").style.width = pct + "%";
+      $("cf-prog-t").textContent = "Contrôle du cycle " + libK(e.cycle) + " en cours — étape "
+        + (e.centre_i||0) + "/" + (e.nb_centres||"?") + (e.centre ? " : " + e.centre : "") + " (" + pct + " %)";
+      clearTimeout(C.timer);
+      C.timer = setTimeout(()=>suivreEtat(false), 2000);
+    }else{
+      btn.disabled = false;
+      if(e.erreur){
+        box.style.display = "";
+        $("cf-prog-b").style.width = "0";
+        $("cf-prog-t").innerHTML = '<span class="neg">Échec du contrôle : ' + esc(e.erreur) + "</span>";
+      }else{
+        box.style.display = "none";
+      }
+      if(!silencieux && !e.erreur) charger();
+    }
+  }
+
+  async function lancer(){
+    const p = new URLSearchParams();
+    const m = $("cf-cycle").value;              // AAAA-MM
+    if(m) p.set("cycle", m.replace("-", ""));
+    if($("cf-perim").value) p.set("zones", $("cf-perim").value);
+    $("cf-lancer").disabled = true;
+    try{
+      await fetch("/api/controle-facturation/lancer?" + p.toString(), {method:"POST"});
+    }catch(e){ /* l'état indiquera l'erreur */ }
+    suivreEtat(false);
+  }
+
+  /* ---- Filtres ---- */
+  function remplirFiltres(){
+    const rows = C.data ? C.data.secteurs : [];
+    const zones = [...new Set(rows.map(r=>r.ZONE).filter(Boolean))].sort();
+    const zSel = $("cf-zone"), zVal = zSel.value;
+    zSel.innerHTML = '<option value="">Toutes zones</option>'
+      + zones.map(z=>'<option'+(z===zVal?" selected":"")+">"+esc(z)+"</option>").join("");
+    remplirCentres();
+    if(C.data && !$("cf-cycle").value) $("cf-cycle").value =
+      Math.floor(C.data.cycle/100) + "-" + String(C.data.cycle % 100).padStart(2,"0");
+    if(!$("cf-cycle").value){
+      const d = new Date();
+      $("cf-cycle").value = d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0");
+    }
+  }
+  function remplirCentres(){
+    const rows = C.data ? C.data.secteurs : [];
+    const z = $("cf-zone").value;
+    const cs = [...new Set(rows.filter(r=>!z || r.ZONE===z).map(r=>r.CENTRE).filter(Boolean))].sort();
+    const sel = $("cf-centre"), val = sel.value;
+    sel.innerHTML = '<option value="">Tous centres</option>'
+      + cs.map(c=>'<option'+(c===val?" selected":"")+">"+esc(c)+"</option>").join("");
+  }
+  function lignesFiltrees(sansStatut){
+    if(!C.data) return [];
+    const z = $("cf-zone").value, c = $("cf-centre").value, q = $("cf-q").value.trim().toLowerCase();
+    const f = FILTRES.find(x=>x[0]===C.filtre) || FILTRES[0];
+    return C.data.secteurs.filter(r=>
+      (sansStatut || f[2](r)) && (!z || r.ZONE===z) && (!c || r.CENTRE===c)
+      && (!q || [r.CENTRE, r.SECTEUR, r.LIBELLE, r.COMMENTAIRE, r.STATUT]
+                  .some(v=>String(v||"").toLowerCase().includes(q))));
+  }
+
+  /* ---- Affichage ---- */
+  const COLS = [
+    ["STATUT","Statut"],["ZONE","Zone"],["CENTRE","Centre"],["SECTEUR","N°"],["RYTHME","Rythme"],
+    ["HISTORIQUE_MOIS","Mois relevés (12 mois)"],["DERNIER_CYCLE","Dernier relevé"],
+    ["CYCLE_ATTENDU","Attendu"],["ABONNES_REF","Abonnés réf.",1],["FACT_N","Facturés N",1],
+    ["SAISIE","Saisie en cours",1],["VOLUME_REF_M3","Volume réf. m³",1],["COMMENTAIRE","Situation"]
+  ];
+  function valeur(r, k){
+    if(k === "FACT_N") return (r.FACT_ICI||0) + (r.FACT_AILLEURS||0);
+    if(k === "SAISIE") return r.SAISIS_EN_COURS ?? r.SAISIS_N;
+    return r[k];
+  }
+
+  function dessiner(){
+    const d = C.data;
+    $("cf-sub").textContent = d
+      ? "Cycle " + d.cycle_lib + " — " + d.perimetre + " — " + n0(d.secteurs.length) + " secteurs analysés, "
+        + d.nb_centres + " centres — contrôle du " + jour(d.genere_le) + " "
+        + String(d.genere_le).slice(11,16) + " (" + (d.duree_s||0) + " s, " + esc(d.source||"") + ")"
+        + (d.auto ? " — actualisé automatiquement" : " — cycle/zone choisis manuellement")
+        + (d.echecs && d.echecs.length ? " — " + d.echecs.length + " centre(s) en échec" : "")
+        + (d.donnees_depuis && d.historique_requis && d.donnees_depuis > d.historique_requis
+            ? " — ⚠ la base locale ne contient les factures que depuis " + libK(d.donnees_depuis)
+              + " : les secteurs abandonnés avant cette date ne sont pas détectés" : "")
+      : "Aucun contrôle enregistré : choisissez le périmètre et le cycle, puis lancez le contrôle.";
+
+    const tous = d ? d.secteurs : [];
+    const base = lignesFiltrees(true);
+    const nb = (st)=> base.filter(r=>r.STATUT===st).length;
+    const sus = base.filter(r=>SUSPECTS.has(r.STATUT) && r.STATUT!=="EN ATTENTE" && r.STATUT!=="PARITÉ CHANGÉE" && r.STATUT!=="REDÉCOUPÉ");
+    const vol = sus.reduce((a,r)=>a+(r.VOLUME_REF_M3||0),0);
+    const mnt = sus.reduce((a,r)=>a+(r.MONTANT_REF_MRU||0),0);
+    $("cf-kpis").innerHTML = [
+      ["danger","Non facturés", n0(nb("NON FACTURÉ")), "relève non faite sur le cycle"],
+      ["danger","Abandonnés / jamais facturés", n0(nb("ABANDONNÉ") + nb("JAMAIS FACTURÉ")),
+        nb("ABANDONNÉ")+" abandonnés, "+nb("JAMAIS FACTURÉ")+" jamais facturés"],
+      ["info","Partiels / en estimé / décalés",
+        n0(nb("PARTIEL") + nb("FACTURÉ EN ESTIMÉ") + nb("DÉCALÉ")),
+        nb("PARTIEL")+" partiels, "+nb("FACTURÉ EN ESTIMÉ")+" en estimé, "+nb("DÉCALÉ")+" décalés"],
+      ["danger","Volume en jeu", n0(vol) + " m³", n0(mnt) + " MRU (référence des cas)"]
+    ].map(([cls,lab,val,sub])=>'<div class="kpi '+cls+'"><p class="lab">'+lab+'</p><p class="val">'
+      +val+'</p><p class="sub">'+esc(sub)+"</p></div>").join("");
+
+    const nbCas = tous.filter(r=>r.STATUT==="NON FACTURÉ" || r.STATUT==="ABANDONNÉ" || r.STATUT==="JAMAIS FACTURÉ").length;
+    const cnt = $("cnt-controle");
+    if(cnt) cnt.textContent = d ? n0(nbCas) : "";
+
+    $("cf-chips").innerHTML = FILTRES.map(([k,lab,fn])=>{
+      const n = base.filter(fn).length;
+      return '<button data-f="'+esc(k)+'" class="'+(k===C.filtre?"on":"")+'">'+esc(lab)+" ("+n+")</button>";
+    }).join("");
+    $("cf-chips").querySelectorAll("button").forEach(b=> b.onclick = ()=>{ C.filtre = b.dataset.f; dessiner(); });
+
+    let rows = lignesFiltrees(false);
+    if(C.tri.col){
+      const k = C.tri.col, s = C.tri.dir;
+      rows = rows.slice().sort((a,b)=>{
+        const x = valeur(a,k), y = valeur(b,k);
+        if(x===y) return 0; if(x===null||x===undefined) return 1; if(y===null||y===undefined) return -1;
+        return (x > y ? 1 : -1) * s;
+      });
+    }
+    const w = $("w-controle");
+    if(!d){ w.innerHTML = '<div class="msg" style="padding:40px 0">Aucun contrôle enregistré.</div>'; return; }
+    if(!rows.length){ w.innerHTML = '<div class="msg" style="padding:40px 0">Aucun secteur pour ces filtres.</div>'; return; }
+
+    const tete = "<thead><tr>" + COLS.map(([k,lab,num])=>'<th data-k="'+k+'"'+(num?' class="num"':"")+">"
+      + esc(lab) + (C.tri.col===k ? '<span class="ar">'+(C.tri.dir>0?"▲":"▼")+"</span>" : "") + "</th>").join("")
+      + "</tr></thead>";
+    const corps = rows.map(r=>{
+      const cle = r.STR_ID + "|" + r.SECT_ID;
+      const ouvert = C.ouverts.has(cle);
+      let h = '<tr class="cf-l'+(ouvert?" ouvert":"")+'" data-c="'+esc(cle)+'">'
+        + '<td><span class="cf-b '+(CLS[r.STATUT]||"cf-GRIS")+'">'+esc(r.STATUT)+"</span></td>"
+        + "<td>"+esc(r.ZONE||"")+"</td><td><b>"+esc(r.CENTRE||"")+"</b></td>"
+        + '<td class="tnum" title="'+esc(r.LIBELLE||"")+'">'+esc(r.SECTEUR||"")+"</td>"
+        + "<td>"+esc(r.RYTHME||"")+"</td>"
+        + '<td class="tnum">'+esc(r.HISTORIQUE_MOIS||"")+"</td>"
+        + '<td class="tnum">'+libK(r.DERNIER_CYCLE)+"</td>"
+        + '<td class="tnum">'+libK(r.CYCLE_ATTENDU)+"</td>"
+        + '<td class="num">'+n0(r.ABONNES_REF)+"</td>"
+        + '<td class="num">'+n0((r.FACT_ICI||0)+(r.FACT_AILLEURS||0))+"</td>"
+        + '<td class="num" title="Compteurs saisis / compteurs à relever, cycle en saisie">'
+        + (r.A_SAISIR ? "<b>"+n0(r.SAISIS_EN_COURS)+"</b> / "+n0(r.A_SAISIR)
+            + ' <span class="mut">('+n0(r.PCT_SAISIE)+" %)</span>"
+          : n0(r.SAISIS_EN_COURS ?? r.SAISIS_N))
+        + '<br><span class="mut" style="font-size:11px">cycle '+libK(r.CYCLE_SAISIE || C.data.cycle)+"</span></td>"
+        + '<td class="num">'+n0(r.VOLUME_REF_M3)+"</td>"
+        + "<td>"+esc(r.COMMENTAIRE||"")+"</td></tr>";
+      if(ouvert) h += '<tr class="cf-det"><td colspan="'+COLS.length+'">'+detail(r)+"</td></tr>";
+      return h;
+    }).join("");
+    w.innerHTML = "<table>" + tete + "<tbody>" + corps + "</tbody></table>";
+    w.querySelectorAll("thead th").forEach(th=> th.onclick = ()=>{
+      const k = th.dataset.k;
+      C.tri = {col:k, dir: C.tri.col===k ? -C.tri.dir : 1};
+      dessiner();
+    });
+    w.querySelectorAll("tr.cf-l").forEach(tr=> tr.onclick = ()=>{
+      const c = tr.dataset.c;
+      if(C.ouverts.has(c)) C.ouverts.delete(c); else C.ouverts.add(c);
+      dessiner();
+    });
+  }
+
+  function detail(r){
+    const n = C.data.cycle;
+    const lignes = (r.historique||[]).map(h=>{
+      const cls = h.cycle===r.CYCLE_REF ? "ref" : (h.cycle===r.CYCLE_ATTENDU || h.cycle===n) ? "att" : "";
+      return '<tr class="'+cls+(h.cycle===n?" cur":"")+'">'
+        + "<td>"+libK(h.cycle)+(h.cycle===n?" (N)":"")+(h.cycle===r.CYCLE_REF?" (réf.)":"")
+        + (h.cycle===r.CYCLE_ATTENDU && h.cycle!==n?" (attendu)":"")+"</td>"
+        + '<td class="num">'+n0(h.relevees)+"</td>"
+        + '<td class="num">'+n0(h.estimees)+"</td>"
+        + '<td class="num">'+n0(h.forfaits)+"</td>"
+        + '<td class="num">'+n0(h.volume)+"</td>"
+        + '<td class="num">'+n0(h.montant)+"</td>"
+        + "<td>"+jour(h.date_fact)+"</td>"
+        + "<td>"+(h.ouvert ? "Oui" : '<span class="mut">Non</span>')+"</td>"
+        + '<td class="num">'+(h.ouvert ? n0(h.parc) : "")+"</td>"
+        + '<td class="num">'+(h.ouvert && h.pct_declare!=null ? n0(h.pct_declare)+" %" : "")+"</td>"
+        + "<td>"+(h.ouvert ? (h.cloture==1 ? "Oui" : "Non") : "")+"</td>"
+        + '<td class="num">'+n0(h.saisis)+(h.prepares>h.saisis ? ' <span class="mut">/ '+n0(h.prepares)+"</span>" : "")+"</td>"
+        + "<td>"+(h.saisis ? jour(h.debut_saisie)+" → "+jour(h.fin_saisie) : "")+"</td></tr>";
+    }).join("");
+    return '<p class="cf-expl"><b>'+esc(r.CENTRE)+" — secteur "+esc(r.SECTEUR)+" ("+esc(r.LIBELLE||"")+")</b> : "
+      + esc(r.EXPLICATION||"") + "</p>"
+      + '<table class="cf-hist"><thead><tr><th>Cycle</th><th>Relevées</th><th>Estimées</th><th>Forfaits</th>'
+      + "<th>Volume m³</th><th>Montant MRU</th><th>Facturé le</th><th>Ouvert clôture</th><th>Parc</th>"
+      + "<th>% déclaré</th><th>Clôturé</th><th>Compteurs saisis</th><th>Période de saisie</th></tr></thead>"
+      + "<tbody>" + lignes + "</tbody></table>"
+      + '<div class="cf-leg">Légende :<span style="background:#eaf3fb"></span>cycle de référence'
+      + '<span style="background:#fdecec"></span>cycle attendu / cycle contrôlé (N)</div>';
+  }
+
+  /* ---- Événements ---- */
+  $("cf-lancer").onclick = lancer;
+  $("cf-xls").onclick = ()=>{ window.location.href = "/api/controle-facturation/export"; };
+  $("cf-zone").onchange = ()=>{ remplirCentres(); dessiner(); };
+  $("cf-centre").onchange = dessiner;
+  let tq = null;
+  $("cf-q").oninput = ()=>{ clearTimeout(tq); tq = setTimeout(dessiner, 200); };
+
+  charger();      // calcul automatique + pastille de l'onglet dès l'ouverture de la page
+  setInterval(()=>{ if(typeof S !== "undefined" && S.vue === "controle") charger(); }, 300000);
+})();
+</script>
+
 </body>
 </html>

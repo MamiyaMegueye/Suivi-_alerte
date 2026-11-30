@@ -138,13 +138,31 @@ _FM = """(
         WITH v AS (
             SELECT FACT_ID, ABN_ID, FACT_DATE, TYPE_FACT,
                    COALESCE(FAT_QTE_CONS, 0) AS vol,
-                   MAX(CASE WHEN TYPE_FACT = 0 THEN FACT_DATE END) OVER (
+                   -- Point de relève précédent : relevée, mais aussi mutation
+                   -- (changement de compteur), arrêt du compte, nouvel
+                   -- abonnement, réabonnement. Les estimées antérieures sont
+                   -- soldées par ces factures, pas par la relevée suivante
+                   -- (aligné sur l'EGF « Volume EST REMB », vérifié 23/11/2026
+                   -- sur 14334570, 14333495, 13903055 du centre 97).
+                   MAX(CASE WHEN TYPE_FACT IN (0, 3, 4, 8, 9) THEN FACT_DATE END) OVER (
                        PARTITION BY ABN_ID ORDER BY FACT_DATE, FACT_ID
                        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
                    ) AS releve_prec
-            FROM raw_facture_m
+            FROM (
+                SELECT FACT_ID, ABN_ID, FACT_DATE, TYPE_FACT, FAT_QTE_CONS, FLAGANNULLE
+                FROM raw_facture_m
+                UNION ALL
+                -- estimées plus anciennes que la fenêtre (src/etl.py,
+                -- charger_historique_estimees) : 1 936 m³ remboursés le
+                -- 03/09/2026 pour 12198185 (centre 91), vus par l'EGF
+                SELECT h.FACT_ID, h.ABN_ID, h.FACT_DATE, h.TYPE_FACT,
+                       h.FAT_QTE_CONS, h.FLAGANNULLE
+                FROM raw_facture_hist h
+                WHERE NOT EXISTS (SELECT 1 FROM raw_facture_m m
+                                  WHERE m.FACT_ID = h.FACT_ID)
+            ) src_f
             WHERE COALESCE(FLAGANNULLE, 0) = 0
-              AND TYPE_FACT IN (0, 1, 2)
+              AND TYPE_FACT IN (0, 1, 2, 3, 4, 8, 9)
         )
         SELECT r.FACT_ID, SUM(e.vol) AS vol_remb
         FROM v r
@@ -265,10 +283,16 @@ def secteurs_mensuels(annee: int, mois: int) -> set[int]:
         LEFT JOIN f b
           ON b.ABN_ID = a.ABN_ID AND b.STR_ID = a.STR_ID
          AND b.SECT_ID = a.SECT_ID AND b.mi = a.mi - 1
+        LEFT JOIN ref_secteur sec ON sec.SECT_ID = a.SECT_ID
         WHERE a.mi > ?               -- le 1er mois n'a pas de M-1 connu
         GROUP BY a.STR_ID, a.SECT_ID
-        HAVING COUNT(*) >= {3 * int(SEUIL_FACT_MOIS)}
-           AND COUNT(b.ABN_ID) >= {float(PART_MENSUELLE_MIN)} * COUNT(*)
+        HAVING COUNT(b.ABN_ID) >= {float(PART_MENSUELLE_MIN)} * COUNT(*)
+           AND (COUNT(*) >= {3 * int(SEUIL_FACT_MOIS)}
+                -- secteurs 04 / 08 (gros consommateurs SNDE) facturés chaque
+                -- mois : mensuels même avec très peu d'abonnés (ex. 08 du
+                -- centre 97 : 1 seul abonné, présent dans les EGF 09, 10, 11)
+                OR (LTRIM(TRIM(CAST(ANY_VALUE(sec.SECT_CODE) AS VARCHAR)), '0') IN ('4', '8')
+                    AND COUNT(*) >= 3))
     """, [fin - 11, fin, fin - 11])
     res = {int(x["SECT_ID"]) for x in rows if x.get("SECT_ID") is not None}
     _cache_mensuels[cle] = (time.monotonic(), res)
@@ -320,6 +344,10 @@ def liste_cycles() -> dict:
     Chaque cycle est accompagné de son cycle de comparaison N-2 et d'un
     indicateur `comparable` : faux quand le N-2 n'est pas dans la base.
     """
+    # Dernier cycle proposé : le plus récent des cycles actifs (mois en
+    # cours + cycle suivant dont la saisie a commencé, ex. 12/2026 saisi en
+    # novembre). Les lignes créées à l'avance sans saisie restent exclues.
+    limite = max(a * 100 + m for a, m in cycles_actifs())
     rows = db.lignes(f"""
         WITH cs AS ({_CS_DEDUP})
         SELECT ANNEE * 100 + MOIS            AS cycle_key,
@@ -331,7 +359,7 @@ def liste_cycles() -> dict:
         FROM cs
         -- Pas de cycle futur : Oracle crée à l'avance des lignes de
         -- clôture (constaté le 13/11/2026 : 12/2026 pour l'Intérieur).
-        WHERE ANNEE * 100 + MOIS <= CAST(strftime(current_date, '%Y%m') AS INTEGER)
+        WHERE ANNEE * 100 + MOIS <= {int(limite)}
         GROUP BY ANNEE, MOIS
         ORDER BY cycle_key DESC
         LIMIT {int(config.NB_CYCLES_LISTE)}
@@ -1537,8 +1565,16 @@ _PLANNING = """
 
 _PLANNING_DATES = """
     SELECT PLAN_REL_ID, ANNEE, MOIS,
-           MAX(DATEDEBUTSEMAINE) AS DATEDEBUTSEMAINE,
-           MAX(DATEDEBUTFACT)    AS DATEDEBUTFACT
+           -- 27/11/2026 : une date hors de la fenêtre plausible du cycle est
+           -- une erreur de saisie dans PLANIFDETAILLE (MAGTALAHAJAR 08,
+           -- cycle 12 : DATEDEBUTSEMAINE = 11/02/2026). Elle est ignorée :
+           -- le secteur passe en « pas de planning » au lieu d'un faux retard.
+           MAX(CASE WHEN year(DATEDEBUTSEMAINE) * 12 + month(DATEDEBUTSEMAINE)
+                         BETWEEN ANNEE * 12 + MOIS - 1 AND ANNEE * 12 + MOIS + 1
+                    THEN DATEDEBUTSEMAINE END) AS DATEDEBUTSEMAINE,
+           MAX(CASE WHEN year(DATEDEBUTFACT) * 12 + month(DATEDEBUTFACT)
+                         BETWEEN ANNEE * 12 + MOIS - 2 AND ANNEE * 12 + MOIS + 1
+                    THEN DATEDEBUTFACT END)    AS DATEDEBUTFACT
     FROM raw_planif_detaille
     GROUP BY PLAN_REL_ID, ANNEE, MOIS
 """
@@ -1586,14 +1622,78 @@ def _sql_retards() -> str:
          pdt AS ({_PLANNING_DATES}),
          pf AS ({_PREMIERE_FACTURE}),
          rv AS ({_RELEVEUR}),
-         n  AS (SELECT * FROM cs WHERE ANNEE = ? AND MOIS = ?),
+         cyc AS (SELECT CAST(? AS BIGINT) AS A, CAST(? AS BIGINT) AS M),
+         -- Abonnés ACTIFS par secteur : au moins une facture non annulée
+         -- dans les MOIS_ABONNES_ACTIFS derniers mois. Un secteur de résiliés
+         -- (ou resectorisé) n'a pas d'abonnés actifs et n'est jamais signalé.
+         act AS (SELECT a.STR_ID, a.SECT_ID, COUNT(*) AS nb
+                 FROM raw_abonnement a
+                 WHERE EXISTS (SELECT 1 FROM raw_facture_m f
+                               WHERE f.ABN_ID = a.ABN_ID
+                                 AND COALESCE(f.FLAGANNULLE, 0) = 0
+                                 AND f.FACT_DATE >= current_date
+                                     - INTERVAL ({int(config.MOIS_ABONNES_ACTIFS)}) MONTH)
+                 GROUP BY a.STR_ID, a.SECT_ID),
+         n0 AS (SELECT cs.*, FALSE AS NON_OUVERT FROM cs
+                JOIN cyc ON cs.ANNEE = cyc.A AND cs.MOIS = cyc.M
+                LEFT JOIN act ON act.STR_ID = cs.STR_ID AND act.SECT_ID = cs.SECT_ID
+                -- secteur ouvert : gardé s'il a du travail réel (saisie, clôture)
+                -- ou assez d'abonnés actifs ; sinon c'est un secteur mort
+                WHERE COALESCE(cs.NBTRAITER, 0) > 0 OR COALESCE(cs.CLOTURE, 0) = 1
+                   OR COALESCE(act.nb, 0) >= {int(config.SEUIL_ABONNES_ACTIFS)}),
+         -- Saisie réelle du cycle (S_RELEVE, relevés datés) : temps réel.
+         rsc AS (SELECT r.STR_ID, r.SECT_ID, COUNT(DISTINCT r.CPT_REF) AS nb
+                 FROM raw_releve r
+                 JOIN cyc ON r.REL_ANNEE = cyc.A AND r.REL_MOIS = cyc.M
+                 WHERE r.REL_DATE IS NOT NULL
+                   AND r.STR_ID NOT IN ({_EXCLU})
+                 GROUP BY r.STR_ID, r.SECT_ID),
+         -- Secteurs planifiés sur le cycle, date fixée dépassée, mais jamais
+         -- ouverts en relève (aucune ligne CLOTURE_SECTEUR) : statut NON_OUVERT.
+         -- Seulement s'ils ont des abonnés et ont été clôturés dans les 12
+         -- derniers mois (on écarte les secteurs vides ou abandonnés).
+         nouv AS (
+             SELECT pl.STR_ID, pl.SECT_ID, cyc.A AS ANNEE, cyc.M AS MOIS,
+                    ab.nb AS NBABO, 0 AS NBTRAITER, ab.nb AS NBNONTRAITER,
+                    0.0 AS POURCTRAITER, 0 AS VOLUMEFACT, 0 AS VOLUMESTIM,
+                    0 AS CLOTURE, CAST(NULL AS TIMESTAMP) AS DATE_CLOT,
+                    TRUE AS NON_OUVERT
+             FROM pl
+             JOIN cyc ON pl.ANNEE = cyc.A
+             JOIN pdt ON pdt.PLAN_REL_ID = pl.PLAN_REL_ID
+                     AND pdt.ANNEE = cyc.A AND pdt.MOIS = cyc.M
+             -- abonnés ACTIFS seulement (voir CTE act)
+             JOIN act ab
+               ON ab.STR_ID = pl.STR_ID AND ab.SECT_ID = pl.SECT_ID
+             JOIN (SELECT STR_ID, SECT_ID, MAX(ANNEE * 100 + MOIS) AS dern
+                   FROM raw_cloture_secteur GROUP BY STR_ID, SECT_ID) dc
+               ON dc.STR_ID = pl.STR_ID AND dc.SECT_ID = pl.SECT_ID
+             WHERE ab.nb >= {int(config.SEUIL_ABONNES_ACTIFS)}
+               AND dc.dern >= cyc.A * 100 + cyc.M - 100
+               AND CAST(pdt.{col} AS DATE) <= current_date
+               AND pl.STR_ID NOT IN ({_EXCLU})
+               AND NOT EXISTS (SELECT 1 FROM n0
+                               WHERE n0.STR_ID = pl.STR_ID AND n0.SECT_ID = pl.SECT_ID)
+         ),
+         -- Seuls les secteurs ouverts dans CLOTURE_SECTEUR (+ NON_OUVERT
+         -- planifiés) : les secteurs sans ligne de clôture ne sont pas suivis.
+         n  AS (SELECT *, FALSE AS SANS_CLOTURE FROM n0
+                UNION ALL BY NAME SELECT *, FALSE AS SANS_CLOTURE FROM nouv),
          fn AS (SELECT * FROM fa WHERE ANNEE = ? AND MOIS = ?),
          pfn AS (SELECT * FROM pf WHERE ANNEE = ? AND MOIS = ?),
     base AS (
         SELECT
             n.STR_ID, n.SECT_ID, n.ANNEE, n.MOIS,
             n.NBABO, n.NBTRAITER, n.NBNONTRAITER, n.POURCTRAITER,
-            n.CLOTURE, n.DATE_CLOT,
+            n.CLOTURE, n.DATE_CLOT, n.NON_OUVERT, n.SANS_CLOTURE,
+            COALESCE(rsc.nb, 0)           AS SAISIS_REEL,
+            CASE WHEN COALESCE(n.NBABO, 0) > 0
+                 THEN LEAST(100, CAST(ROUND(100.0 * COALESCE(rsc.nb, 0) / n.NBABO) AS BIGINT))
+            END                           AS PCT_REEL,
+            GREATEST(COALESCE(n.POURCTRAITER, 0),
+                     CASE WHEN COALESCE(n.NBABO, 0) > 0
+                          THEN LEAST(100, CAST(ROUND(100.0 * COALESCE(rsc.nb, 0) / n.NBABO) AS BIGINT))
+                          ELSE 0 END)     AS PCT_RETENU,
             COALESCE(fn.nb_factures, 0)   AS nb_factures,
             pfn.premiere_facture,
             pdt.{col}                     AS deadline,
@@ -1612,6 +1712,7 @@ def _sql_retards() -> str:
                      AND pdt.ANNEE = n.ANNEE AND pdt.MOIS = n.MOIS
         LEFT JOIN rv  ON rv.STR_ID = n.STR_ID AND rv.SECT_ID = n.SECT_ID
                      AND rv.REL_ANNEE = n.ANNEE AND rv.REL_MOIS = n.MOIS
+        LEFT JOIN rsc ON rsc.STR_ID = n.STR_ID AND rsc.SECT_ID = n.SECT_ID
     )
     SELECT
         b.STR_ID                                      AS centre_code,
@@ -1629,10 +1730,20 @@ def _sql_retards() -> str:
         COALESCE({_mat("b.MATRICULE_RELEVEUR")}, {_mat("sec.MAT_RELEV")})
                                                       AS matricule_releveur,
         b.ANNEE, b.MOIS,
+        b.ANNEE * 100 + b.MOIS                        AS cycle_key,
+        COALESCE(b.SANS_CLOTURE, FALSE)               AS sans_cloture,
         b.NBABO                                       AS parc,
-        b.NBTRAITER                                   AS saisis,
-        b.NBNONTRAITER                                AS restant,
-        b.POURCTRAITER                                AS pct_saisie,
+        GREATEST(COALESCE(b.NBTRAITER, 0), b.SAISIS_REEL) AS saisis,
+        GREATEST(COALESCE(b.NBABO, 0)
+                 - GREATEST(COALESCE(b.NBTRAITER, 0), b.SAISIS_REEL), 0) AS restant,
+        -- % retenu (27/11/2026) = le plus élevé du % déclaré
+        -- (CLOTURE_SECTEUR.POURCTRAITER) et du % réel (S_RELEVE, compteurs
+        -- distincts saisis / parc) : le déclaré est souvent en retard sur le
+        -- terrain (TARHIL3 20 : 1 % déclaré pour 387/387 saisis).
+        b.PCT_RETENU                                  AS pct_saisie,
+        b.POURCTRAITER                                AS pct_declare,
+        b.PCT_REEL                                    AS pct_reel,
+        b.SAISIS_REEL                                 AS saisis_reel,
         b.CLOTURE                                     AS cloture,
         b.DATE_CLOT                                   AS date_cloture,
         b.nb_factures,
@@ -1654,13 +1765,14 @@ def _sql_retards() -> str:
              THEN date_diff('day', CAST(b.deadline AS DATE), current_date)
         END                                           AS jours_retard,
         CASE
+            WHEN b.NON_OUVERT                            THEN 'NON_OUVERT'
             -- Quelques factures isolées (résiliation, facture de
             -- passage…) peuvent exister sur un secteur non clôturé : il
             -- n'est facturé qu'une fois clôturé.
             WHEN COALESCE(b.nb_factures, 0) > 0
                  AND b.CLOTURE = 1                       THEN 'FACTURE'
             WHEN b.CLOTURE = 1                           THEN 'CLOTURE'
-            WHEN COALESCE(b.POURCTRAITER, 0) >= 100      THEN 'SAISIE_FINIE'
+            WHEN COALESCE(b.PCT_RETENU, 0) >= 100        THEN 'SAISIE_FINIE'
             WHEN COALESCE(b.NBTRAITER, 0) > 0            THEN 'EN_COURS'
             ELSE 'NON_COMMENCE'
         END                                           AS etat,
@@ -1674,6 +1786,8 @@ def _sql_retards() -> str:
         -- mais pas encore facturés d'un cycle en cours remontaient en
         -- retard — c'est-à-dire presque tous.
         CASE
+            -- Planifié, date dépassée, relève jamais ouverte.
+            WHEN b.NON_OUVERT                            THEN 'NON_OUVERT'
             -- Facturé = clôturé ET factures émises. Un secteur non
             -- clôturé avec quelques factures isolées reste à surveiller
             -- (cas réel : CARREFOUR2 secteur 62, cycle 11/2026, 0 % de
@@ -1693,7 +1807,7 @@ def _sql_retards() -> str:
             WHEN b.CLOTURE = 1                           THEN 'A_FACTURER'
             -- Au-delà de ce seuil d'avancement, le secteur finira à
             -- temps : même exemption que le dashboard.
-            WHEN COALESCE(b.POURCTRAITER, 0)
+            WHEN COALESCE(b.PCT_RETENU, 0)
                  >= {int(config.SAISIE_AVANCEE_PCT)}     THEN 'A_TEMPS'
             -- Jour J de facturation passé et le secteur n'est toujours
             -- pas clôturé : il ne pourra pas être facturé. ALERTE.
@@ -1742,7 +1856,103 @@ def retards(annee: int, mois: int, str_id: int | None = None,
     for r in rows:
         config.appliquer_sous_zone(r)
         r["colonne_deadline"] = config.COLONNE_DEADLINE
+        r["cycle"] = cycles.libelle(annee, mois)
     return rows
+
+
+# ------------------------------------------------------------
+# Temps réel : tous les cycles actifs (27/11/2026)
+# ------------------------------------------------------------
+# La saisie d'un cycle se fait pendant le mois précédent (cycle 12 saisi
+# en novembre), et ses dates prévues tombent au tout début du mois. Se
+# limiter au mois calendaire masquait donc les secteurs du cycle suivant
+# jusqu'au jour même de leur échéance. Cycles suivis : le mois en cours,
+# plus tout cycle suivant (jusqu'à HORIZON_MOIS) où une saisie a commencé,
+# déclarée (CLOTURE_SECTEUR.NBTRAITER > 0) ou réelle (S_RELEVE daté).
+HORIZON_MOIS = 2
+_cache_actifs: dict = {}
+
+
+def cycles_actifs() -> list[tuple[int, int]]:
+    """Cycles à suivre dans l'onglet Retards (cache de 60 s)."""
+    import datetime as _dt
+    auj = _dt.date.today()
+    mi0 = auj.year * 12 + auj.month - 1
+    hit = _cache_actifs.get(mi0)
+    if hit and time.monotonic() - hit[0] < 60:
+        return hit[1]
+    mi1 = mi0 + int(HORIZON_MOIS)
+    trouves = {mi0}
+    try:
+        rows = db.lignes(f"""
+            SELECT DISTINCT ANNEE * 12 + MOIS - 1 AS mi
+            FROM raw_cloture_secteur
+            WHERE ANNEE * 12 + MOIS - 1 BETWEEN ? AND ?
+              AND COALESCE(NBTRAITER, 0) > 0
+              AND STR_ID NOT IN ({_EXCLU})
+            UNION
+            SELECT DISTINCT REL_ANNEE * 12 + REL_MOIS - 1 AS mi
+            FROM raw_releve
+            WHERE REL_ANNEE * 12 + REL_MOIS - 1 BETWEEN ? AND ?
+              AND REL_DATE IS NOT NULL
+              AND STR_ID NOT IN ({_EXCLU})
+        """, [mi0 + 1, mi1, mi0 + 1, mi1])
+        trouves |= {int(r["mi"]) for r in rows if r.get("mi") is not None}
+    except Exception:  # noqa: BLE001
+        pass
+    res = [(mi // 12, mi % 12 + 1) for mi in sorted(trouves)]
+    _cache_actifs[mi0] = (time.monotonic(), res)
+    return res
+
+
+def retards_actifs(str_id: int | None = None, sect_id: int | None = None,
+                   urgence: str | None = None,
+                   seulement_retards: bool = False) -> list[dict]:
+    """Onglet Retards en temps réel : secteurs de tous les cycles actifs."""
+    out: list[dict] = []
+    for a, m in cycles_actifs():
+        out.extend(retards(a, m, str_id, sect_id, urgence, seulement_retards))
+    out.sort(key=lambda r: (r.get("jours_retard") is None,
+                            -(r.get("jours_retard") or 0),
+                            r.get("centre_libelle") or "",
+                            r.get("secteur_libelle") or ""))
+    return out
+
+
+def retards_synthese_actifs(str_id: int | None = None) -> dict:
+    """En-tête de l'onglet Retards, tous cycles actifs confondus."""
+    rows = retards_actifs(str_id)
+
+    def nb(u: str) -> int:
+        return sum(1 for r in rows if r.get("urgence") == u)
+
+    en_retard = [r for r in rows if r.get("urgence") == "EN_RETARD"]
+    cyc = cycles_actifs()
+    return {
+        "nb_secteurs": len(rows),
+        "nb_en_retard": len(en_retard),
+        "nb_proches": nb("DEADLINE_PROCHE"),
+        "nb_non_ouverts": nb("NON_OUVERT"),
+        "nb_factures": nb("FACTURE"),
+        "nb_fact_retard": nb("FACTURE_EN_RETARD"),
+        "nb_a_facturer": nb("A_FACTURER"),
+        "nb_a_fact_retard": nb("A_FACTURER_EN_RETARD"),
+        "nb_sans_planning": nb("PAS_DE_PLANNING"),
+        "nb_a_temps": nb("A_TEMPS"),
+        "nb_sans_cloture": sum(1 for r in rows if r.get("sans_cloture")),
+        "retard_max": max([r.get("jours_retard") or 0 for r in en_retard] or [None]),
+        "parc_en_retard": int(sum((r.get("parc") or 0) for r in en_retard)),
+        "nb_centres": len({r.get("centre_code") for r in en_retard}),
+        "cycle": " + ".join(cycles.libelle(a, m) for a, m in cyc),
+        "cycles": [a * 100 + m for a, m in cyc],
+        "colonne_deadline": config.COLONNE_DEADLINE,
+        "marges": {
+            "moins_100": config.DEADLINE_MARGE_SMALL,
+            "100_300": config.DEADLINE_MARGE_MEDIUM,
+            "301_1000": config.DEADLINE_MARGE_LARGE,
+            "plus_1000": config.DEADLINE_MARGE_XLARGE,
+        },
+    }
 
 
 def retards_synthese(annee: int, mois: int,
@@ -1761,6 +1971,7 @@ def retards_synthese(annee: int, mois: int,
             COUNT(*) FILTER (WHERE urgence = 'EN_RETARD')     AS nb_en_retard,
             COUNT(*) FILTER (WHERE urgence = 'DEADLINE_PROCHE')
                                                               AS nb_proches,
+            COUNT(*) FILTER (WHERE urgence = 'NON_OUVERT')    AS nb_non_ouverts,
             COUNT(*) FILTER (WHERE urgence = 'FACTURE')        AS nb_factures,
             COUNT(*) FILTER (WHERE urgence = 'FACTURE_EN_RETARD')
                                                               AS nb_fact_retard,

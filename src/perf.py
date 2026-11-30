@@ -226,7 +226,8 @@ class PerfMiddleware:
             await self.app(scope, receive, envoyer)
         finally:
             if methode != "GET" and est_api:
-                if chemin.startswith("/api/alertes"):
+                if (chemin.startswith("/api/alertes")
+                        and not chemin.startswith("/api/alertes/archiver")):
                     # acquittement : seuls journaux + compteurs d'alertes changent
                     vider_prefixe("/api/alertes")
                 else:

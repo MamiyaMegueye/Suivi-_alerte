@@ -52,6 +52,15 @@ CREATE TABLE IF NOT EXISTS raw_facture_m (
     NBESTIM BIGINT, FLAGANNULLE BIGINT, FLAG_REMB BIGINT
 );
 
+-- Historique long (estimées et points de relève) des abonnés dont les
+-- estimées remontent au-delà de la fenêtre chargée : sert uniquement à
+-- calculer le volume des estimées remboursées par une relevée (comme l'EGF).
+CREATE TABLE IF NOT EXISTS raw_facture_hist (
+    FACT_ID BIGINT, ABN_ID BIGINT, FACT_DATE TIMESTAMP,
+    TYPE_FACT BIGINT, FAT_QTE_CONS DOUBLE, FLAGANNULLE BIGINT
+);
+CREATE TABLE IF NOT EXISTS raw_facture_hist_abn (ABN_ID BIGINT, CHARGE_LE TIMESTAMP);
+
 CREATE TABLE IF NOT EXISTS raw_releve (
     REL_ID BIGINT,
     ABN_ID BIGINT, CPT_REF VARCHAR, LOC_ID BIGINT, TOUR_ID BIGINT,
@@ -264,6 +273,28 @@ def _creer_schema(con: duckdb.DuckDBPyConnection) -> None:
     # ou « Abonnés perdus ».
     con.execute("ALTER TABLE alertes_baisse "
                 "ADD COLUMN IF NOT EXISTS cause VARCHAR")
+    # Archive (27/11/2026) : une alerte archivée sort du journal et du
+    # bandeau rouge ; sa photo exacte est gardée dans alertes_baisse_archive.
+    con.execute("ALTER TABLE alertes_baisse "
+                "ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP")
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS alertes_baisse_archive (
+            archive_id BIGINT, alert_id BIGINT, cycle_key BIGINT,
+            ANNEE BIGINT, MOIS BIGINT,
+            centre_code BIGINT, centre_libelle VARCHAR,
+            zone_id BIGINT, zone_lib VARCHAR,
+            secteur_code BIGINT, secteur_num VARCHAR, secteur_libelle VARCHAR,
+            matricule_releveur VARCHAR, comparaison VARCHAR,
+            cycle VARCHAR, cycle_precedent VARCHAR,
+            vol_n DOUBLE, vol_p DOUBLE, vol_total_n DOUBLE, vol_total_p DOUBLE,
+            ecart DOUBLE, ecart_pct DOUBLE,
+            ecart_total DOUBLE, ecart_total_pct DOUBLE,
+            cause VARCHAR, gravite VARCHAR, etat VARCHAR, fiabilite VARCHAR,
+            detected_at TIMESTAMP, updated_at TIMESTAMP,
+            acknowledged BOOLEAN, acknowledged_at TIMESTAMP,
+            archived_at TIMESTAMP
+        )
+    """)
     for ddl in INDEX:
         try:
             con.execute(ddl)

@@ -29,6 +29,9 @@ from src import (
     watcher,
 )
 from src import mutation_gc  # onglet Mutation GC (module indépendant)
+from src import suivi_cas  # sous-onglet Suivi des cas (Mutation GC)
+from src import releveurs_convoques  # liste des releveurs convoqués (alertes)
+from src import controle_facturation  # onglet Contrôle facturation
 from src import perf  # mesure + cache + compression des réponses
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -57,7 +60,10 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+app.include_router(releveurs_convoques.router)
+app.include_router(suivi_cas.router)  # avant mutation_gc : routes /api/mutation-gc/suivi
 app.include_router(mutation_gc.router)  # onglet Mutation GC
+app.include_router(controle_facturation.router)  # onglet Contrôle facturation
 perf.installer(app)  # accélération (cache vidé à chaque passage du watcher)
 
 
@@ -157,6 +163,50 @@ def api_synthese(
     return _garde(queries.synthese, a, m, population, zone)
 
 
+def _fusion_centres(bim: list[dict], gc: list[dict]) -> list[dict]:
+    """Centres : secteurs bimestriels (N vs N-2) + gros consommateurs
+    (secteurs mensuels, N vs N-1) additionnés — volumes, écart, nombre de
+    secteurs et d'alertes. nb_en_baisse_gc garde le détail des GC."""
+    def _f(x):
+        try:
+            return float(x or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    out = {str(r.get("centre_code")): dict(r) for r in bim}
+    for r in out.values():
+        r["nb_en_baisse_gc"] = 0
+        r["nb_secteurs_gc"] = 0
+    for g in gc:
+        k = str(g.get("centre_code"))
+        r = out.get(k)
+        if r is None:
+            r = {kk: g.get(kk) for kk in ("centre_code", "centre_libelle", "zone_id", "zone_lib")}
+            r.update(nb_secteurs=0, nb_en_baisse=0, vol_p=0, vol_n=0,
+                     nb_en_baisse_gc=0, nb_secteurs_gc=0)
+            out[k] = r
+        r["nb_secteurs"] = int(_f(r.get("nb_secteurs"))) + int(_f(g.get("nb_secteurs")))
+        r["nb_secteurs_gc"] = int(_f(g.get("nb_secteurs")))
+        r["nb_en_baisse_gc"] = int(_f(g.get("nb_en_baisse")))
+        r["nb_en_baisse"] = int(_f(r.get("nb_en_baisse"))) + r["nb_en_baisse_gc"]
+        r["vol_p"] = _f(r.get("vol_p")) + _f(g.get("vol_p"))
+        r["vol_n"] = _f(r.get("vol_n")) + _f(g.get("vol_n"))
+    for r in out.values():
+        vp, vn = _f(r.get("vol_p")), _f(r.get("vol_n"))
+        r["vol_p"], r["vol_n"] = round(vp), round(vn)
+        r["ecart"] = round(vn - vp)
+        r["ecart_pct"] = round(100 * (vn - vp) / vp, 1) if vp else None
+        r["nb_en_baisse_total"] = r["nb_en_baisse"]
+        p_ = r["ecart_pct"]
+        r["gravite"] = ("VIDE" if not vp and not vn else "NOUVEAU" if not vp
+                        else "DISPARU" if not vn
+                        else "FORTE" if p_ <= -config.GRAVITE_FORTE_PCT
+                        else "MOYENNE" if p_ <= -config.GRAVITE_MOYENNE_PCT
+                        else "LEGERE" if p_ < 0 else "STABLE" if p_ == 0 else "HAUSSE")
+        if r.get("zone_lib") is None:
+            config.appliquer_sous_zone(r)
+    return sorted(out.values(), key=lambda r: _f(r.get("ecart")))
+
+
 @app.get("/api/centres", tags=["données"])
 def api_centres(
     cycle: int | None = Query(None),
@@ -169,7 +219,16 @@ def api_centres(
     zone: int | None = Query(None, ge=1, le=99, description="1-3 zones S_ZONE, 11-18 sous-zones"),
 ) -> list[dict]:
     a, m = _cycle(cycle, annee, mois)
-    return _garde(queries.centres, a, m, population, zone)
+    rows = _garde(queries.centres, a, m, population, zone)
+    if population == "bimestriel":
+        # Tous les secteurs du centre : bimestriels (N-2) + gros
+        # consommateurs (mensuels, N-1) — écart, volumes et alertes.
+        try:
+            gc = queries.centres(a, m, "mensuel", zone)
+        except Exception:  # noqa: BLE001
+            gc = []
+        rows = _fusion_centres(rows, gc)
+    return rows
 
 
 @app.get("/api/secteurs", tags=["données"])
@@ -307,7 +366,14 @@ def api_alertes_count(
     cycle: int | None = Query(None),
     zone: int | None = Query(None, ge=1, le=99, description="1-3 zones S_ZONE, 11-18 sous-zones"),
     str_id: int | None = Query(None),
+    actifs: bool = Query(False, description="tous les cycles surveillés"),
 ) -> dict:
+    if actifs:
+        cles = [cycles.cycle_key(a, m) for a, m in _garde(alerts._cycles_a_surveiller)]
+        d = _garde(alerts.compter, only_unack, None, zone, str_id, cles)
+        d["cycles"] = sorted(cles)
+        d["cycles_lib"] = ", ".join(cycles.libelle_key(k) for k in sorted(cles))
+        return d
     return _garde(alerts.compter, only_unack, cycle, zone, str_id)
 
 
@@ -328,6 +394,25 @@ def api_ack_all(cycle: int | None = Query(None)) -> dict:
     }
 
 
+@app.get("/api/alertes/archive", tags=["alertes"])
+def api_alertes_archive(
+    cycle: int | None = Query(None),
+    str_id: int | None = Query(None),
+    limit: int = Query(5000, ge=1, le=20000),
+) -> list[dict]:
+    """Onglet Archive : alertes archivées, telles qu'au moment de l'archivage."""
+    return _garde(alerts.lister_archive, cycle, str_id, limit)
+
+
+@app.post("/api/alertes/archiver", tags=["alertes"])
+def api_alertes_archiver() -> dict:
+    """Archive tout le journal : le bandeau rouge disparaît jusqu'à la
+    prochaine nouvelle alerte."""
+    n = _garde(alerts.archiver)
+    return {"ok": True, "archivees": n,
+            "restant": _garde(alerts.compter, True)["n"]}
+
+
 # ============================================================
 # Retard de facturation — bandeau jaune
 # ============================================================
@@ -345,8 +430,12 @@ def api_retards(
                     "FACTURE_EN_RETARD, PAS_DE_PLANNING",
     ),
     seulement_retards: bool = Query(False),
+    actifs: bool = Query(False, description="temps réel : tous les cycles actifs"),
 ) -> list[dict]:
     """Dates prévues de facturation et retards, secteur par secteur."""
+    if actifs:
+        return _garde(queries.retards_actifs, str_id, sect_id, urgence,
+                      seulement_retards)
     a, m = _cycle(cycle, annee, mois)
     return _garde(queries.retards, a, m, str_id, sect_id, urgence,
                   seulement_retards)
@@ -358,7 +447,10 @@ def api_retards_synthese(
     annee: int | None = Query(None),
     mois: int | None = Query(None, ge=1, le=12),
     str_id: int | None = Query(None),
+    actifs: bool = Query(False, description="temps réel : tous les cycles actifs"),
 ) -> dict:
+    if actifs:
+        return _garde(queries.retards_synthese_actifs, str_id)
     a, m = _cycle(cycle, annee, mois)
     return _garde(queries.retards_synthese, a, m, str_id)
 
@@ -378,7 +470,10 @@ def api_alertes_retard_count(
     only_unack: bool = Query(True),
     cycle: int | None = Query(None),
     zone: int | None = Query(None, ge=1, le=99, description="1-3 zones S_ZONE, 11-18 sous-zones"),
+    actifs: bool = Query(False, description="temps réel : tous les cycles actifs"),
 ) -> dict:
+    if actifs:
+        return _garde(alerts.compter_retards_actifs, only_unack, zone)
     return _garde(alerts.compter_retards, only_unack, cycle, zone)
 
 
@@ -593,6 +688,7 @@ _COLS_CENTRE = {
 }
 
 _COLS_RETARD = {
+    "cycle": "Cycle",
     "zone_lib": "Zone",
     "centre_code": "Code centre",
     "centre_libelle": "Centre",
@@ -967,13 +1063,21 @@ def export_retards(
     str_id: int | None = Query(None),
     sect_id: int | None = Query(None),
     urgence: str | None = Query(None),
+    actifs: bool = Query(False, description="temps réel : tous les cycles actifs"),
 ) -> Response:
-    a, m = _cycle(cycle, annee, mois)
-    rows = _garde(queries.retards, a, m, str_id, sect_id, urgence, False)
-    syn = _garde(queries.retards_synthese, a, m, str_id)
+    if actifs:
+        rows = _garde(queries.retards_actifs, str_id, sect_id, urgence, False)
+        syn = _garde(queries.retards_synthese_actifs, str_id)
+        cles = list(syn.get("cycles") or [])
+    else:
+        a, m = _cycle(cycle, annee, mois)
+        rows = _garde(queries.retards, a, m, str_id, sect_id, urgence, False)
+        syn = _garde(queries.retards_synthese, a, m, str_id)
+        cles = [cycles.cycle_key(a, m)]
+    lib_cycle = " + ".join(cycles.libelle_key(k) for k in cles)
 
     titre = (
-        f"Retard de facturation — cycle {cycles.libelle(a, m)} — "
+        f"Retard de facturation — cycle {lib_cycle} — "
         f"{syn.get('nb_en_retard', 0)} secteur(s) en retard sur "
         f"{syn.get('nb_secteurs', 0)}, retard maximum "
         f"{syn.get('retard_max') or 0} jour(s) — date prévue lue dans "
@@ -1011,8 +1115,9 @@ def export_retards(
             _mise_en_forme(sans, _COLS_RETARD),
         ))
 
-    journal = _garde(alerts.lister_retards, False,
-                     cycles.cycle_key(a, m), str_id, 2000)
+    journal = []
+    for k in cles:
+        journal += _garde(alerts.lister_retards, False, k, str_id, 2000)
     if journal:
         feuilles.append((
             "Journal des alertes",
@@ -1023,8 +1128,21 @@ def export_retards(
     # Gabarit beige, comme l'export des retards du dashboard.
     return _xlsx(
         excel.classeur(feuilles, style="beige"),
-        f"retard_facturation_{a}_{m:02d}.xlsx",
+        "retard_facturation_" + "_".join(str(k) for k in cles) + ".xlsx",
     )
+
+
+@app.get("/api/export/alertes/archive", tags=["export"])
+def export_alertes_archive(
+    cycle: int | None = Query(None),
+    str_id: int | None = Query(None),
+) -> Response:
+    rows = _garde(alerts.lister_archive, cycle, str_id, 20000)
+    titre = (f"Archive des alertes de baisse — {len(rows)} alerte(s) — "
+             f"généré le {excel.horodatage()}")
+    cols = {"archived_at": "Archivée le", **_COLS_ALERTE}
+    return _xlsx(excel.classeur([("Archive", titre, _mise_en_forme(rows, cols))]),
+                 "archive_alertes_baisse.xlsx")
 
 
 @app.get("/api/export/alertes", tags=["export"])
@@ -1107,15 +1225,18 @@ def _export_alertes_centre(rows: list[dict], cycle: int | None,
 def export_alertes_synthese_dg(
     cycle: int | None = Query(None),
     zone: int | None = Query(None, ge=1, le=99),
+    str_id: int | None = Query(None),
 ) -> Response:
     """Synthèse DG : par zone et centre (sous-totaux par zone), puis par
-    secteur. Indépendante des filtres de l'écran (totaux nationaux)."""
+    secteur, centres, secteurs (hausses et baisses) et releveurs.
+    Sans zone ni centre : totaux nationaux (bouton « Synthèse DG »).
+    Avec zone / centre : rapport limité à ce périmètre (bouton « Rapport DG »)."""
     import io
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, GradientFill, PatternFill, Side
     from datetime import datetime as _dt
 
-    rows = _garde(alerts.lister, False, cycle, None, 2000)
+    rows = _garde(alerts.lister, False, cycle, str_id, 2000)
     if zone is not None:
         rows = [r for r in rows if str(r.get("zone_id")) == str(zone)]
 
@@ -1143,16 +1264,22 @@ def export_alertes_synthese_dg(
 
     # --- style bleu ---
     bleu, bleu_f = "1F3A5F", "17304F"
-    f_ent = GradientFill(type="linear", degree=90, stop=("DCEBF8", "A9CBEA"))
-    f_sz = GradientFill(type="linear", degree=90, stop=("E6F0FA", "C4DAF0"))
-    f_tot = GradientFill(type="linear", degree=90, stop=("C9DFF3", "8DB6DE"))
+    # Remplissages UNIS : les dégradés ne s'affichent pas sur téléphone
+    # (Excel mobile, aperçu WhatsApp) — l'en-tête apparaissait blanc pour le DG.
+    f_ent = PatternFill("solid", fgColor=bleu)
+    f_sz = PatternFill("solid", fgColor="D6E6F5")
+    f_tot = PatternFill("solid", fgColor="A9CBEA")
     zebre = PatternFill("solid", fgColor="F5F9FD")
     trait = Side(style="hair", color="C3D6EA")
     fort = Side(style="thin", color="6F9CCB")
     nf = "#,##0"
 
-    per = rows[0]["cycle"] if rows else ""
+    a_c, m_c = _cycle(cycle, None, None)
+    per = rows[0]["cycle"] if rows else cycles.libelle(a_c, m_c)
     zl = config.zone_libelle(zone) if zone is not None else "toutes zones"
+    cible = ""
+    if zone is not None:
+        cible = " — zone " + str(zl)
     h = excel.horodatage()
     wb = Workbook()
 
@@ -1166,7 +1293,7 @@ def export_alertes_synthese_dg(
         for j, e in enumerate(entetes, 1):
             c = ws.cell(4, j, e)
             c.fill = f_ent
-            c.font = Font(bold=True, color=bleu)
+            c.font = Font(bold=True, color="FFFFFF")
             c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             c.border = Border(bottom=fort)
         ws.row_dimensions[4].height = 32
@@ -1198,7 +1325,7 @@ def export_alertes_synthese_dg(
     # ---------- Feuille 1 : par zone et centre ----------
     ws = wb.active
     ws.title = "Par zone et centre"
-    _feuille(ws, "Synthèse DG — baisses de facturation par zone et centre",
+    _feuille(ws, "Synthèse DG — baisses de facturation par zone et centre" + cible,
              ["Zone", "Centre", "Secteurs en alerte", "dont baisses fortes",
               "Volume N-2 (m3)", "Volume N (m3)", "Baisse (m3)", "Variation (%)"],
              [26, 30, 14, 14, 16, 16, 15, 13])
@@ -1227,7 +1354,7 @@ def export_alertes_synthese_dg(
 
     # ---------- Feuille 2 : par secteur ----------
     ws2 = wb.create_sheet("Par secteur")
-    _feuille(ws2, "Synthèse DG — détail par secteur",
+    _feuille(ws2, "Synthèse DG — détail par secteur" + cible,
              ["Zone", "Centre", "Secteur", "Nom du secteur", "Comparaison",
               "Volume N-2 (m3)", "Volume N (m3)", "Baisse (m3)", "Variation (%)", "Gravité"],
              [26, 26, 10, 28, 13, 16, 16, 15, 13, 12])
@@ -1246,16 +1373,256 @@ def export_alertes_synthese_dg(
     _ligne(ws2, ["TOTAL GÉNÉRAL", "", f"{a['nb']} sect.", "", "",
                  a["p"], a["n"], a["e"], a["pct"], ""], "tot")
 
+    # ---------- Feuille 3 : centres — hausses et baisses ----------
+    # (même calcul que le tableau « Centres » de l'écran : volume comparé,
+    #  secteurs facturés, cycle N vs N-2, tous les centres du pays)
+    rouge, vert = "B3261E", "1E7B3A"
+    try:
+        cen = _garde(queries.centres, a_c, m_c, "bimestriel", zone)
+    except Exception:  # noqa: BLE001
+        cen = []
+    # Synthèse centres : secteurs bimestriels seuls (N vs N-2) ; les gros
+    # consommateurs (N vs N-1) ont leur propre feuille, pour que chaque
+    # comparaison porte sur une même période.
+    cen = [dict(r) for r in cen]
+    if str_id is not None:
+        cen = [r for r in cen if str(r.get("centre_code")) == str(str_id)]
+        if cen:
+            cible = " — " + str(cen[0].get("centre_libelle"))
+    cen = sorted(cen, key=lambda r: (_zk(r), _n(r.get("ecart"))))
+    ws3 = wb.create_sheet("Synthese centres" if cible else "Centres hausses-baisses")
+    _feuille(ws3, ("Synthèse des centres — évolution" if cible
+                   else "Synthèse DG — hausses et baisses par centre") + cible,
+             ["Zone", "Centre", "Secteurs facturés", "Secteurs en baisse",
+              "Volume N-2 (m3)", "Volume N (m3)", "Écart (m3)", "Écart (%)", "Tendance"],
+             [26, 30, 13, 13, 16, 16, 14, 12, 12])
+
+    def _ag_c(lst):
+        p = sum(_n(r.get("vol_p")) for r in lst)
+        n = sum(_n(r.get("vol_n")) for r in lst)
+        return (sum(int(_n(r.get("nb_secteurs"))) for r in lst),
+                sum(int(_n(r.get("nb_en_baisse"))) for r in lst),
+                round(p), round(n), round(n - p),
+                round(100 * (n - p) / p, 1) if p else None)
+
+    def _tend(e):
+        return "Hausse" if e > 0 else ("Baisse" if e < 0 else "Stable")
+
+    zc = []
+    for r in cen:
+        if r.get("zone_lib") not in zc:
+            zc.append(r.get("zone_lib"))
+    for zlib in zc:
+        rz = [r for r in cen if r.get("zone_lib") == zlib]
+        for i, r in enumerate(rz):
+            e = round(_n(r.get("ecart")))
+            _ligne(ws3, [zlib, r.get("centre_libelle"), r.get("nb_secteurs"),
+                         r.get("nb_en_baisse"), round(_n(r.get("vol_p"))),
+                         round(_n(r.get("vol_n"))), e, r.get("ecart_pct"), _tend(e)], "", i)
+        s, b, p, n, e, pc = _ag_c(rz)
+        _ligne(ws3, [f"TOTAL {zlib}", f"{len(rz)} centre(s)", s, b, p, n, e, pc, _tend(e)], "sz")
+    if cen:
+        s, b, p, n, e, pc = _ag_c(cen)
+        _ligne(ws3, ["TOTAL GÉNÉRAL", f"{len(cen)} centre(s)", s, b, p, n, e, pc, _tend(e)], "tot")
+
+    # ---------- Feuille 4 : par releveur ----------
+    # Chaque secteur facturé est attribué au releveur qui l'a saisi sur le
+    # cycle (matricule le plus fréquent dans les relevés), à défaut au
+    # releveur titulaire du secteur.
+    try:
+        secs = _garde(queries.secteurs, a_c, m_c, str_id, 0.0, False, "bimestriel", zone)
+    except Exception:  # noqa: BLE001
+        secs = []
+    try:
+        secs_gc = _garde(queries.secteurs, a_c, m_c, str_id, 0.0, False, "mensuel", zone)
+    except Exception:  # noqa: BLE001
+        secs_gc = []
+
+    def _m(v):
+        s_ = str(v).strip() if v is not None else ""
+        if s_.endswith(".0"):
+            s_ = s_[:-2]
+        return s_ or None
+    mat_cyc, mat_tit = {}, {}
+    try:
+        for x in db.lignes("SELECT STR_ID, SECT_ID, MODE(MATRICULE) AS MAT FROM raw_releve "
+                           "WHERE REL_ANNEE = ? AND REL_MOIS = ? GROUP BY STR_ID, SECT_ID",
+                           [a_c, m_c]):
+            mat_cyc[(str(x["STR_ID"]), str(x["SECT_ID"]))] = _m(x.get("MAT"))
+        for x in db.lignes("SELECT SECT_ID, MAT_RELEV FROM ref_secteur"):
+            mat_tit[str(x["SECT_ID"])] = _m(x.get("MAT_RELEV"))
+    except Exception:  # noqa: BLE001
+        pass
+    par_rel: dict = {}
+    for r in secs:
+        k = (str(r.get("centre_code")), str(r.get("secteur_code")))
+        mat = mat_cyc.get(k) or mat_tit.get(k[1]) or "(non renseigné)"
+        d = par_rel.setdefault(mat, {"centres": [], "zones": [], "nb": 0, "baisse": 0,
+                                     "hausse": 0, "p": 0.0, "n": 0.0})
+        for cle_, v_ in (("centres", r.get("centre_libelle")), ("zones", r.get("zone_lib"))):
+            if v_ and v_ not in d[cle_]:
+                d[cle_].append(v_)
+        d["nb"] += 1
+        e_ = _n(r.get("vol_n")) - _n(r.get("vol_p"))
+        d["baisse"] += 1 if e_ < 0 else 0
+        d["hausse"] += 1 if e_ > 0 else 0
+        d["p"] += _n(r.get("vol_p"))
+        d["n"] += _n(r.get("vol_n"))
+    rels = []
+    for mat, d in par_rel.items():
+        e_ = d["n"] - d["p"]
+        rels.append([mat, ", ".join(map(str, d["zones"])), ", ".join(map(str, d["centres"])),
+                     d["nb"], d["baisse"], d["hausse"], round(d["p"]), round(d["n"]),
+                     round(e_), round(100 * e_ / d["p"], 1) if d["p"] else None])
+    rels.sort(key=lambda x: x[8])          # plus forte baisse en premier
+    ws4 = wb.create_sheet("Par releveur")
+    _feuille(ws4, "Synthèse DG — évaluation des releveurs" + cible,
+             ["Releveur (matricule)", "Zone", "Centre(s)", "Secteurs relevés",
+              "Secteurs en baisse", "Secteurs en hausse", "Volume N-2 (m3)",
+              "Volume N (m3)", "Écart (m3)", "Écart (%)"],
+             [16, 20, 30, 12, 12, 12, 16, 16, 14, 12])
+    for i, x in enumerate(rels):
+        _ligne(ws4, x, "", i, num_from=4)
+    if rels:
+        tp = sum(x[6] for x in rels); tn = sum(x[7] for x in rels)
+        _ligne(ws4, ["TOTAL", f"{len(rels)} releveur(s)", "", sum(x[3] for x in rels),
+                     sum(x[4] for x in rels), sum(x[5] for x in rels), tp, tn, tn - tp,
+                     round(100 * (tn - tp) / tp, 1) if tp else None], "tot", num_from=4)
+
+    # ---------- Feuille : secteurs — hausses et baisses ----------
+    alertes_set = {(str(r.get("centre_code")), str(r.get("secteur_code"))) for r in rows}
+    ws5 = wb.create_sheet("Secteurs en chute" if cible else "Secteurs hausses-baisses")
+    _feuille(ws5, ("Secteurs en chute" if cible
+                   else "Rapport DG — secteurs en hausse et en baisse") + cible,
+             ["Zone", "Centre", "N°", "Secteur", "Releveur",
+              "Vol. total N-2 (m3)", "Vol. total N (m3)", "Écart total (m3)", "Écart total (%)",
+              "Vol. comparé N-2 (m3)", "Vol. comparé N (m3)", "Écart comparé (m3)", "Écart comparé (%)",
+              "Tendance", "En alerte"],
+             [18, 24, 6, 26, 12, 14, 14, 14, 11, 14, 14, 14, 11, 10, 9])
+    secs_s = sorted(secs, key=lambda r: (_zk(r), str(r.get("centre_libelle") or ""),
+                                         _n(r.get("ecart_total"))))
+    if cible:   # rapport zone/centre : seulement les secteurs en chute,
+        # la plus forte chute en premier
+        secs_s = sorted([r for r in secs_s if _n(r.get("ecart_total")) < 0],
+                        key=lambda r: _n(r.get("ecart_total")))
+    for i, r in enumerate(secs_s):
+        k = (str(r.get("centre_code")), str(r.get("secteur_code")))
+        et = round(_n(r.get("ecart_total")))
+        _ligne(ws5, [r.get("zone_lib"), r.get("centre_libelle"), r.get("secteur_num"),
+                     r.get("secteur_libelle"),
+                     mat_cyc.get(k) or mat_tit.get(k[1]) or "—",
+                     round(_n(r.get("vol_total_p"))), round(_n(r.get("vol_total_n"))), et,
+                     r.get("ecart_total_pct"),
+                     round(_n(r.get("vol_p"))), round(_n(r.get("vol_n"))),
+                     round(_n(r.get("ecart"))), r.get("ecart_pct"),
+                     _tend(et), "Oui" if k in alertes_set else "Non"], "", i, num_from=6)
+    if secs_s:
+        tp = sum(_n(r.get("vol_total_p")) for r in secs_s)
+        tn = sum(_n(r.get("vol_total_n")) for r in secs_s)
+        cp = sum(_n(r.get("vol_p")) for r in secs_s)
+        cn_ = sum(_n(r.get("vol_n")) for r in secs_s)
+        _ligne(ws5, ["TOTAL", f"{len(secs_s)} secteur(s)", "", "", "",
+                     round(tp), round(tn), round(tn - tp),
+                     round(100 * (tn - tp) / tp, 1) if tp else None,
+                     round(cp), round(cn_), round(cn_ - cp),
+                     round(100 * (cn_ - cp) / cp, 1) if cp else None,
+                     _tend(tn - tp),
+                     f"{sum(1 for r in secs_s if (str(r.get('centre_code')), str(r.get('secteur_code'))) in alertes_set)} en alerte"],
+              "tot", num_from=6)
+
+    wb.move_sheet(ws5.title, offset=-1)   # avant « Par releveur »
+    # ---------- Feuille : gros consommateurs (secteurs mensuels, N vs N-1) ----------
+    ws6 = wb.create_sheet("Gros consommateurs")
+    _feuille(ws6, "Gros consommateurs — secteurs facturés chaque mois (N vs N-1)" + cible,
+             ["Zone", "Centre", "N°", "Secteur", "Releveur",
+              "Vol. total N-1 (m3)", "Vol. total N (m3)", "Écart total (m3)", "Écart total (%)",
+              "Vol. comparé N-1 (m3)", "Vol. comparé N (m3)", "Écart comparé (m3)", "Écart comparé (%)",
+              "Tendance", "En alerte"],
+             [18, 24, 6, 26, 12, 14, 14, 14, 11, 14, 14, 14, 11, 10, 9])
+    gcs = sorted(secs_gc, key=lambda r: (_zk(r), str(r.get("centre_libelle") or ""),
+                                         _n(r.get("ecart_total"))))
+
+    def _tot_gc(lst):
+        tp = sum(_n(r.get("vol_total_p")) for r in lst); tn = sum(_n(r.get("vol_total_n")) for r in lst)
+        cp = sum(_n(r.get("vol_p")) for r in lst); cn_ = sum(_n(r.get("vol_n")) for r in lst)
+        return [round(tp), round(tn), round(tn - tp), round(100 * (tn - tp) / tp, 1) if tp else None,
+                round(cp), round(cn_), round(cn_ - cp), round(100 * (cn_ - cp) / cp, 1) if cp else None,
+                _tend(tn - tp)]
+    zg = []
+    for r in gcs:
+        if r.get("zone_lib") not in zg:
+            zg.append(r.get("zone_lib"))
+    for zlib in zg:
+        rz = [r for r in gcs if r.get("zone_lib") == zlib]
+        for i, r in enumerate(rz):
+            k = (str(r.get("centre_code")), str(r.get("secteur_code")))
+            et = round(_n(r.get("ecart_total")))
+            _ligne(ws6, [zlib, r.get("centre_libelle"), r.get("secteur_num"), r.get("secteur_libelle"),
+                         mat_cyc.get(k) or mat_tit.get(k[1]) or "—",
+                         round(_n(r.get("vol_total_p"))), round(_n(r.get("vol_total_n"))), et,
+                         r.get("ecart_total_pct"),
+                         round(_n(r.get("vol_p"))), round(_n(r.get("vol_n"))),
+                         round(_n(r.get("ecart"))), r.get("ecart_pct"),
+                         _tend(et), "Oui" if k in alertes_set else "Non"], "", i, num_from=6)
+        nal = sum(1 for r in rz if (str(r.get("centre_code")), str(r.get("secteur_code"))) in alertes_set)
+        _ligne(ws6, [f"TOTAL {zlib}", f"{len(rz)} secteur(s)", "", "", ""] + _tot_gc(rz)
+               + [f"{nal} en alerte"], "sz", num_from=6)
+    if gcs:
+        nal = sum(1 for r in gcs if (str(r.get("centre_code")), str(r.get("secteur_code"))) in alertes_set)
+        _ligne(ws6, ["TOTAL GÉNÉRAL", f"{len(gcs)} secteur(s)", "", "", ""] + _tot_gc(gcs)
+               + [f"{nal} en alerte"], "tot", num_from=6)
+    else:
+        ws6.append(["Aucun secteur gros consommateur sur ce périmètre."])
+
+    if cible:
+        # Rapport DG zone/centre : on garde l'évolution des centres, les
+        # secteurs en chute et les releveurs (feuilles d'alertes retirées).
+        wb.remove(ws)
+        wb.remove(ws2)
+    # couleurs : écart rouge (baisse) / vert (hausse)
+    for feuille, cols in ((ws3, (7, 8)), (ws4, (9, 10)), (ws5, (8, 9, 12, 13)), (ws6, (8, 9, 12, 13))):
+        for rr in range(5, feuille.max_row + 1):
+            for col in cols:
+                c = feuille.cell(rr, col)
+                if isinstance(c.value, (int, float)) and c.value != 0:
+                    c.font = Font(bold=c.font.b, size=c.font.sz,
+                                  color=rouge if c.value < 0 else vert)
+
+    # Écarts : signe + devant les hausses (ex. +16 512 / +19,2 %)
+    for feuille, cols_m3, cols_pct in ((ws3, (7,), (8,)), (ws4, (9,), (10,)),
+                                       (ws5, (8, 12), (9, 13)), (ws6, (8, 12), (9, 13))):
+        for rr in range(5, feuille.max_row + 1):
+            for col in cols_m3:
+                c = feuille.cell(rr, col)
+                if isinstance(c.value, (int, float)):
+                    c.number_format = '+#,##0;-#,##0;0'
+            for col in cols_pct:
+                c = feuille.cell(rr, col)
+                if isinstance(c.value, (int, float)):
+                    # vrai pourcentage (valeur / 100) : s'affiche bien aussi
+                    # sur téléphone (un « % » littéral y donnait 300 %)
+                    c.value = c.value / 100
+                    c.number_format = '+0.0%;-0.0%;0.0%'
+
     # Variation : afficher le signe % à côté du chiffre (ex. -28,0 %)
     for feuille, col in ((ws, 8), (ws2, 9)):
         for rr in range(5, feuille.max_row + 1):
             c = feuille.cell(rr, col)
             if isinstance(c.value, (int, float)):
-                c.number_format = '0.0" %"'
+                c.value = c.value / 100
+                c.number_format = '0.0%'
+
+    # ordre : centres, gros consommateurs, secteurs en chute, releveurs
+    wb._sheets = [s for s in (ws, ws2, ws3, ws6, ws5, ws4) if s in wb._sheets]
+    wb.active = 0
 
     buf = io.BytesIO()
     wb.save(buf)
-    return _xlsx(buf.getvalue(), "synthese_dg_alertes.xlsx")
+    nom_f = "synthese_dg_alertes.xlsx"
+    if cible:
+        propre = "".join(ch if ch.isalnum() else "_" for ch in cible).strip("_")
+        nom_f = f"rapport_dg_{propre}.xlsx"
+    return _xlsx(buf.getvalue(), nom_f)
 
 
 # ============================================================

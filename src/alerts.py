@@ -47,6 +47,9 @@ from src import config, cycles, db, queries
 
 # Nombre de cycles récents balayés à chaque détection. Deux suffisent :
 # un secteur qui clôture en retard appartient encore au cycle précédent.
+# Deux cycles, bornés au dernier cycle actif (aujourd'hui 12 et 11). Un 3e
+# cycle (essai du 27/11/2026) faisait remonter tout le stock d'octobre comme
+# « nouvelles » alertes, avec les critères actuels.
 CYCLES_SURVEILLES = 2
 
 
@@ -59,15 +62,32 @@ def _baisse_alertable(s: dict) -> bool:
     if config.ALERTER_PROVISOIRE:
         return True
     if config.ALERTE_BAISSE_EXIGE_FACTURE:
-        # Clôturé et facturé (voir `etat` dans queries._sql_secteurs).
-        return s.get("etat") == "FACTURE"
+        # 27/11/2026 : facturation TERMINÉE = secteur clôturé ET facturé.
+        # Avant, l'alerte partait dès les premières factures, sur un volume
+        # N incomplet (fausse forte baisse). Secteur sans ligne de clôture
+        # pour ce cycle : on ne peut pas savoir, facturé suffit.
+        if s.get("etat") != "FACTURE":
+            return False
+        if s.get("parc_n") is None:
+            return True
+        return int(s.get("cloture_n") or 0) == 1
     return s.get("fiabilite") == "definitive"
 
 
 def _cycles_a_surveiller() -> list[tuple[int, int]]:
+    # Borne : dernier cycle actif (mois en cours + cycle suivant dont la
+    # saisie a commencé). Les lignes CLOTURE_SECTEUR qu'Oracle crée à
+    # l'avance (ex. 12/2026 de l'Intérieur dès le 13/11) ne doivent pas
+    # faire sortir le cycle en cours de la surveillance.
+    try:
+        limite = max(a * 100 + m for a, m in queries.cycles_actifs())
+    except Exception:  # noqa: BLE001
+        auj = datetime.now()
+        limite = auj.year * 100 + auj.month
     rows = db.lignes(f"""
         SELECT DISTINCT ANNEE AS a, MOIS AS m, ANNEE * 100 + MOIS AS k
         FROM raw_cloture_secteur
+        WHERE ANNEE * 100 + MOIS <= {int(limite)}
         ORDER BY k DESC
         LIMIT {int(CYCLES_SURVEILLES)}
     """)
@@ -219,7 +239,7 @@ def lister(
     str_id: int | None = None,
     limit: int = 500,
 ) -> list[dict[str, Any]]:
-    conds, params = ["COALESCE(a.active, TRUE)"], []
+    conds, params = ["COALESCE(a.active, TRUE)", "a.archived_at IS NULL"], []
     if only_unack:
         conds.append("a.acknowledged = FALSE")
     if cycle is not None:
@@ -246,8 +266,11 @@ def lister(
 
 
 def compter(only_unack: bool = True, cycle: int | None = None,
-            zone: int | None = None, str_id: int | None = None) -> dict:
-    conds, params = ["COALESCE(active, TRUE)"], []
+            zone: int | None = None, str_id: int | None = None,
+            cycles_in: list[int] | None = None) -> dict:
+    conds, params = ["COALESCE(active, TRUE)", "archived_at IS NULL"], []
+    if cycles_in:
+        conds.append("cycle_key IN (" + ", ".join(str(int(k)) for k in cycles_in) + ")")
     if str_id is not None:
         conds.append("STR_ID = ?")
         params.append(int(str_id))
@@ -297,6 +320,65 @@ def compter(only_unack: bool = True, cycle: int | None = None,
         "nb_disparus": int(row.get("nb_disparus") or 0),
         "derniere": row.get("derniere"),
     }
+
+
+# ============================================================
+# Archive — onglet « Archive » (27/11/2026)
+# ============================================================
+# Archiver = photographier les alertes du journal telles qu'elles sont
+# affichées (libellés, releveur, volumes) dans alertes_baisse_archive, puis
+# les marquer archived_at : elles sortent du journal et du bandeau rouge.
+# La détection continue avec les mêmes critères (queries.cond_alerte) :
+# seule une NOUVELLE alerte (cycle, centre, secteur) fait revenir le bandeau.
+
+COLS_ARCHIVE = [
+    "alert_id", "cycle_key", "ANNEE", "MOIS", "centre_code", "centre_libelle",
+    "zone_id", "zone_lib", "secteur_code", "secteur_num", "secteur_libelle",
+    "matricule_releveur", "comparaison", "cycle", "cycle_precedent",
+    "vol_n", "vol_p", "vol_total_n", "vol_total_p", "ecart", "ecart_pct",
+    "ecart_total", "ecart_total_pct", "cause", "gravite", "etat", "fiabilite",
+    "detected_at", "updated_at", "acknowledged", "acknowledged_at",
+]
+
+
+def archiver() -> int:
+    """Archive toutes les alertes du journal. Renvoie leur nombre."""
+    import pandas as pd
+    db.initialiser()
+    rows = lister(False, None, None, 100000)
+    if not rows:
+        return 0
+    maintenant = datetime.now()
+    base = int(db.valeur(
+        "SELECT COALESCE(MAX(archive_id), 0) FROM alertes_baisse_archive") or 0)
+    df = pd.DataFrame([
+        {**{k: r.get(k) for k in COLS_ARCHIVE},
+         "archive_id": base + i + 1, "archived_at": maintenant}
+        for i, r in enumerate(rows)
+    ])
+    db.upsert(df, "alertes_baisse_archive", "archive_id")
+    ids = ", ".join(str(int(r["alert_id"])) for r in rows)
+    db.executer(
+        "UPDATE alertes_baisse SET archived_at = ?, acknowledged = TRUE, "
+        "acknowledged_at = COALESCE(acknowledged_at, ?) "
+        f"WHERE alert_id IN ({ids})", [maintenant, maintenant])
+    return len(rows)
+
+
+def lister_archive(cycle: int | None = None, str_id: int | None = None,
+                   limit: int = 5000) -> list[dict[str, Any]]:
+    conds, params = [], []
+    if cycle is not None:
+        conds.append("cycle_key = ?")
+        params.append(int(cycle))
+    if str_id is not None:
+        conds.append("centre_code = ?")
+        params.append(int(str_id))
+    where = ("WHERE " + " AND ".join(conds)) if conds else ""
+    return db.lignes(
+        f"SELECT * FROM alertes_baisse_archive {where} "
+        f"ORDER BY archived_at DESC, ecart_total ASC NULLS LAST "
+        f"LIMIT {int(limit)}", params)
 
 
 # ============================================================
@@ -357,7 +439,10 @@ def detecter_retards() -> int:
     if config.ALERTER_FACTURATION_RETARD:
         retenus.add("A_FACTURER_EN_RETARD")
 
-    for annee, mois in _cycles_a_surveiller():
+    # Derniers cycles de clôture + cycles actifs (temps réel : un cycle
+    # dont la saisie a commencé est surveillé même sans ligne de clôture).
+    a_suivre = sorted(set(_cycles_a_surveiller()) | set(queries.cycles_actifs()))
+    for annee, mois in a_suivre:
         ck = cycles.cycle_key(annee, mois)
 
         try:
@@ -542,6 +627,24 @@ def compter_retards(only_unack: bool = True,
 
 
 A_TRAITER_RT = ("EN_RETARD", "DEADLINE_PROCHE")
+
+
+def compter_retards_actifs(only_unack: bool = True,
+                           zone: int | None = None) -> dict:
+    """Bandeau jaune en temps réel : somme sur tous les cycles actifs."""
+    tot: dict = {"n": 0, "nb_centres": 0, "parc_concerne": 0, "retard_max": 0,
+                 "nb_en_retard": 0, "nb_proches": 0,
+                 "deadline_min": None, "derniere": None}
+    for a, m in queries.cycles_actifs():
+        c = compter_retards(only_unack, cycles.cycle_key(a, m), zone)
+        for k in ("n", "nb_centres", "parc_concerne", "nb_en_retard", "nb_proches"):
+            tot[k] += int(c.get(k) or 0)
+        tot["retard_max"] = max(tot["retard_max"], int(c.get("retard_max") or 0))
+        for k, f in (("deadline_min", min), ("derniere", max)):
+            v = c.get(k)
+            if v is not None:
+                tot[k] = v if tot[k] is None else f(tot[k], v)
+    return tot
 
 
 def _compter_retards_actuels(cycle: int, where: str, params: list) -> dict:
