@@ -238,8 +238,11 @@ def lister(
     cycle: int | None = None,
     str_id: int | None = None,
     limit: int = 500,
+    cycles_in: list[int] | None = None,
 ) -> list[dict[str, Any]]:
     conds, params = ["COALESCE(a.active, TRUE)", "a.archived_at IS NULL"], []
+    if cycles_in:
+        conds.append("a.cycle_key IN (" + ", ".join(str(int(k)) for k in cycles_in) + ")")
     if only_unack:
         conds.append("a.acknowledged = FALSE")
     if cycle is not None:

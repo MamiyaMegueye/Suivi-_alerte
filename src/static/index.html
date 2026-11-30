@@ -724,6 +724,7 @@ main{max-width:1600px}
       <span class="cnt warn" id="cnt-retards">0</span></button>
     <button data-v="archive"><svg class="i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>Archive
       <span class="cnt" id="cnt-archive"></span></button>
+    <button data-v="planif"><svg class="i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Planification</button>
     <button data-v="controle"><svg class="i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Contrôle facturation
       <span class="cnt warn" id="cnt-controle"></span></button>
     <button data-v="mgc"><svg class="i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>Mutation GC
@@ -892,6 +893,50 @@ main{max-width:1600px}
   <!-- ====================================================== -->
   <div class="vue" id="v-retards">
 
+    <div class="rp-onglets" id="rp-onglets" style="display:flex;gap:6px;margin-bottom:10px">
+      <button class="on" data-rp="cours">Retards en cours</button>
+      <button data-rp="planning">Respect du planning</button>
+    </div>
+    <style>
+      .rp-onglets button{padding:7px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;font-weight:600;cursor:pointer}
+      .rp-onglets button.on{background:#1F3A5F;color:#fff;border-color:#1F3A5F}
+      .rp-t{border-collapse:collapse;width:100%;font-size:12px}
+      .rp-t th{background:#1F3A5F;color:#fff;padding:6px;text-align:left;position:sticky;top:0}
+      .rp-t td{padding:5px 6px;border-bottom:1px solid #e2e8f0}.rp-t .num{text-align:right}
+      .rp-b{padding:1px 8px;border-radius:9px;font-size:11px;font-weight:700}
+      .rp-NR{background:#7a1d14;color:#fff}.rp-RR{background:#fde2e1;color:#b42318}
+      .rp-OK{background:#ecfdf3;color:#067647}.rp-AV{background:#f1f5f9;color:#64748b}
+      .rp-mod{color:#b45309;font-weight:600}
+    </style>
+    <section class="card" id="rp-card" style="display:none">
+      <div class="card-h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="flex:1;min-width:260px">
+          <p class="card-t">Respect du planning annuel</p>
+          <p class="card-sub" id="rp-sub">—</p>
+        </div>
+        <input type="number" id="rp-annee" min="2020" max="2100" style="width:90px">
+        <select id="rp-mois"><option value="">Tous les mois passés</option></select>
+        <select id="rp-zone">
+          <option value="">Toutes zones</option>
+          <option value="11">NKTT NORD</option><option value="12">NKTT OUEST</option><option value="13">NKTT SUD</option>
+          <option value="14">NOUADHIBOU</option><option value="15">INTÉRIEUR EST</option><option value="16">INTÉRIEUR SUD</option>
+          <option value="17">INTÉRIEUR NORD</option><option value="18">INTÉRIEUR TRARZA</option>
+        </select>
+        <select id="rp-statut">
+          <option value="RETARD">En retard (non réalisés + réalisés en retard)</option>
+          <option value="NON RÉALISÉ">Non réalisés</option>
+          <option value="RÉALISÉ EN RETARD">Réalisés en retard</option>
+          <option value="RESPECTÉ">Respectés</option>
+          <option value="">Tous</option>
+        </select>
+        <input id="rp-q" placeholder="Centre, secteur…" style="width:160px">
+      </div>
+      <div class="card-b">
+        <div class="kpis" id="rp-kpis"></div>
+        <div class="twrap" id="w-rp" style="max-height:65vh;overflow:auto;margin-top:10px"></div>
+      </div>
+    </section>
+
     <section class="kpis" id="kpis-rt"></section>
 
     <section class="card alerte" id="card-al-retard" style="display:none">
@@ -1002,6 +1047,49 @@ main{max-width:1600px}
         <button class="xls" id="btn-xls-archive" style="margin-left:auto"><span>Excel</span></button>
       </div>
       <div class="twrap" id="w-archive" style="max-height:66vh"><div class="msg">Chargement…</div></div>
+    </section>
+  </div>
+
+  <!-- ====================================================== -->
+  <!-- VUE — PLANIFICATION ANNUELLE DES RELÈVES               -->
+  <!-- ====================================================== -->
+  <div class="vue" id="v-planif">
+    <style>
+      .pl-t{border-collapse:collapse;width:100%;font-size:12px}
+      .pl-t th,.pl-t td{border:1px solid var(--slate-200,#e2e8f0);padding:4px 5px;text-align:center;white-space:nowrap}
+      .pl-t td:first-child,.pl-t th:first-child{text-align:left;position:sticky;left:0;background:#fff;z-index:1}
+      .pl-t thead th{background:#1F3A5F;color:#fff;position:sticky;top:0;z-index:2}
+      .pl-t th.pl-m{cursor:pointer}.pl-t th.pl-m.on{background:#3F6FA3}
+      .pl-d{font-size:10px;color:#64748b}.pl-v{font-weight:600}.pl-s{font-weight:400;font-size:10px}
+      .pl-np{background:#fafafa}
+      .pl-chute{background:#fde2e1;color:#b42318}.pl-baisse{background:#fff4e5;color:#9a5b00}
+      .pl-ok{background:#ecfdf3;color:#067647}.pl-nf{background:#7a1d14;color:#fff}.pl-nf .pl-d{color:#fcd9d6}
+      .pl-avenir{background:#f1f5f9;color:#64748b}.pl-saisie{background:#e0ecfb;color:#1d4ed8}
+      .pl-ref{background:#f8fafc;color:#94a3b8;font-style:italic}.pl-sd{background:#f8fafc;color:#cbd5e1}
+      .pl-tot td{font-weight:700;border-top:2px solid #1F3A5F}
+      .pl-lc{cursor:pointer}.pl-lc:hover td:first-child{text-decoration:underline}
+      .pl-b{padding:1px 7px;border-radius:9px;font-size:11px;font-weight:600}
+      .pl-dt{border-collapse:collapse;width:100%;font-size:12px}.pl-dt th{background:#1F3A5F;color:#fff;padding:5px;text-align:left}
+      .pl-dt td{padding:4px 5px;border-bottom:1px solid #e2e8f0}.pl-dt .num{text-align:right}
+    </style>
+    <section class="card">
+      <div class="card-h" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="flex:1;min-width:280px">
+          <p class="card-t">Planification annuelle des relèves</p>
+        </div>
+        <input type="number" id="pl-annee" min="2020" max="2100" style="width:90px" title="Année du planning">
+        <select id="pl-zone" title="Zone">
+          <option value="">Toutes zones</option>
+          <option value="11">NKTT NORD</option><option value="12">NKTT OUEST</option><option value="13">NKTT SUD</option>
+          <option value="14">NOUADHIBOU</option><option value="15">INTÉRIEUR EST</option><option value="16">INTÉRIEUR SUD</option>
+          <option value="17">INTÉRIEUR NORD</option><option value="18">INTÉRIEUR TRARZA</option>
+        </select>
+        <select id="pl-centre" title="Centre"><option value="">Tous les centres</option></select>
+        <button id="pl-retour" title="Revenir à la vue par centre">Tous les centres</button>
+      </div>
+      <div class="card-b">
+        <div id="w-planif" style="overflow:auto;max-height:70vh"></div>
+      </div>
     </section>
   </div>
 
@@ -1616,6 +1704,9 @@ async function ouvrirAlertes(){
     if(S.nonLues) p.set("only_unack", "true");
     if(S.centre) p.set("str_id", S.centre);
     if(S.cycle) p.set("cycle", S.cycle);
+    // Même périmètre que le bandeau rouge : si le cycle choisi est surveillé,
+    // toutes les alertes des cycles surveillés (ex. 11 et 12/2026).
+    p.set("actifs", "true");
     const jeton = (S.jetonAl = (S.jetonAl || 0) + 1);   // seule la dernière demande s'affiche
     let rep = await jget("/api/alertes?" + p.toString());
     if(jeton !== S.jetonAl) return;
@@ -1901,6 +1992,8 @@ async function chargerRetards(){
     ]);
     S.retards = S.zone
       ? liste.filter(r=>String(r.zone_id) === String(S.zone)) : liste;
+    /* Filtre « Cycle » du haut : seulement les secteurs de ce cycle (colonne Cycle). */
+    if(S.cycle) S.retards = S.retards.filter(r=>Number(r.cycle_key) === Number(S.cycle));
     S.retardsSyn = syn;
     dessinerRetards(); majCompteurs();
   }catch(e){
@@ -4423,6 +4516,154 @@ document.getElementById("band-xls").onclick = (ev)=>{
 
   charger();      // calcul automatique + pastille de l'onglet dès l'ouverture de la page
   setInterval(()=>{ if(typeof S !== "undefined" && S.vue === "controle") charger(); }, 300000);
+})();
+</script>
+
+<script>
+(function(){
+  const $ = (id)=>document.getElementById(id);
+  if(!$("v-planif")) return;
+  const esc = (v)=> v===null||v===undefined ? "" :
+    String(v).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const n0 = (v)=> (v===null||v===undefined||isNaN(v)) ? "—" : Math.round(Number(v)).toLocaleString("fr-FR");
+  const sg = (v)=> (v>0?"+":"") + n0(v);
+  const libK = (k)=> k ? String(k % 100).padStart(2,"0") + "/" + Math.floor(k / 100) : "—";
+  const jj = (s)=> s ? s.slice(8,10) + "/" + s.slice(5,7) : "";
+  const MOIS = ["Jan","Fév","Mar","Avr","Mai","Juin","Juil","Août","Sept","Oct","Nov","Déc"];
+  const CL = {"CHUTE":"pl-chute","BAISSE":"pl-baisse","HAUSSE":"pl-ok","STABLE":"pl-ok",
+    "NON FACTURÉ":"pl-nf","À VENIR":"pl-avenir","EN SAISIE":"pl-saisie","PAS DE RÉF.":"pl-ref","SANS DONNÉES":"pl-sd"};
+  const P = {data:null, centre:"", zone:"", annee:new Date().getFullYear(), mois:null};
+
+  const carte = (()=>{ const s = $("sel-annee"); return s ? s.closest("section.card") : null; })();
+  function sync(v){
+    const on = v === "planif";
+    $("v-planif").classList.toggle("on", on);
+    if(on){ if(carte) carte.style.display = "none"; if(!P.data) charger(); }
+    else if(carte && v !== "controle" && v !== "mgc") carte.style.display = "";
+  }
+  if(typeof ouvrirVue === "function"){ const o = ouvrirVue; ouvrirVue = function(v){ o(v); sync(v); }; }
+  if(typeof rechargerVueCourante === "function"){
+    const o = rechargerVueCourante;
+    rechargerVueCourante = function(){ if(typeof S !== "undefined" && S.vue === "planif"){ charger(); return; } o(); };
+  }
+
+  async function charger(){
+    $("w-planif").innerHTML = '<div class="msg" style="padding:40px 0">Chargement du planning…</div>';
+    const p = new URLSearchParams({annee: P.annee});
+    if(P.centre) p.set("str_id", P.centre);
+    if(P.zone) p.set("zone", P.zone);
+    try{ P.data = await (await fetch("/api/planification?" + p)).json(); }
+    catch(e){ P.data = null; $("w-planif").innerHTML = '<div class="msg">Erreur de chargement.</div>'; return; }
+    remplirCentres(); dessiner();
+  }
+  function remplirCentres(){
+    const sel = $("pl-centre"); if(P.centre) return;
+    const cs = (P.data && P.data.centres) || [];
+    sel.innerHTML = '<option value="">Tous les centres</option>' + cs.map(c=>
+      '<option value="'+c.STR_ID+'">'+esc(c.CENTRE)+" — "+esc(c.ZONE||"")+"</option>").join("");
+  }
+
+  function cellule(x){
+    return '<td>' + (x && x.planifie ? jj(x.date_releve) : "") + "</td>";
+  }
+  function celluleCentre(a){
+    return '<td>' + (a && a.planifies ? a.planifies : "") + "</td>";
+  }
+
+  function dessiner(){
+    const d = P.data; if(!d) return;
+    const tete = '<thead><tr><th>'+(P.centre ? "Secteur" : "Centre")+'</th>'+(P.centre ? "" : "<th>Zone</th>")
+      + MOIS.map(x=>"<th>"+x+"</th>").join("") + "</tr></thead>";
+    let corps;
+    if(P.centre){
+      corps = d.secteurs.map(r=>'<tr><td><b>'+esc(r.SECTEUR||"")+'</b> '+esc(r.LIBELLE||"")+"</td>"
+        + MOIS.map((_,i)=>cellule(r.mois[i+1])).join("") + "</tr>").join("");
+    }else{
+      corps = d.centres.map(r=>'<tr class="pl-lc" data-c="'+r.STR_ID+'"><td><b>'+esc(r.CENTRE||"")+'</b></td><td>'+esc(r.ZONE||"")+"</td>"
+        + MOIS.map((_,i)=>celluleCentre(r.mois[i+1])).join("") + "</tr>").join("");
+    }
+    $("w-planif").innerHTML = '<table class="pl-t">' + tete + "<tbody>" + corps + "</tbody></table>";
+    $("w-planif").querySelectorAll("tr.pl-lc").forEach(tr=> tr.onclick = ()=>{ P.centre = tr.dataset.c; $("pl-centre").value = P.centre; charger(); });
+  }
+
+  $("pl-annee").value = P.annee;
+  $("pl-annee").onchange = ()=>{ P.annee = +$("pl-annee").value || new Date().getFullYear(); charger(); };
+  $("pl-zone").onchange = ()=>{ P.zone = $("pl-zone").value; P.centre = ""; charger(); };
+  $("pl-centre").onchange = ()=>{ P.centre = $("pl-centre").value; charger(); };
+  $("pl-retour").onclick = ()=>{ P.centre = ""; $("pl-centre").value = ""; charger(); };
+})();
+</script>
+
+<script>
+(function(){
+  const $ = (id)=>document.getElementById(id);
+  if(!$("rp-card")) return;
+  const esc = (v)=> v===null||v===undefined ? "" :
+    String(v).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const n0 = (v)=> (v===null||v===undefined||isNaN(v)) ? "—" : Math.round(Number(v)).toLocaleString("fr-FR");
+  const dj = (s)=> s ? s.split("-").reverse().join("/") : "—";
+  const MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+  const CLS = {"NON RÉALISÉ":"rp-NR","RÉALISÉ EN RETARD":"rp-RR","RESPECTÉ":"rp-OK","À VENIR":"rp-AV"};
+  const R = {data:null, annee:new Date().getFullYear(), mois:"", zone:"", statut:"RETARD", q:""};
+  const vue = $("v-retards");
+
+  function basculer(k){
+    $("rp-onglets").querySelectorAll("button").forEach(b=>b.classList.toggle("on", b.dataset.rp === k));
+    [...vue.children].forEach(el=>{
+      if(el.id === "rp-onglets" || el.tagName === "STYLE") return;
+      if(el.id === "rp-card") el.style.display = k === "planning" ? "" : "none";
+      else el.style.display = k === "planning" ? "none" : (el.dataset.rpCache || "");
+    });
+    if(k === "planning" && !R.data) charger();
+  }
+  [...vue.children].forEach(el=>{ if(el.id !== "rp-card") el.dataset.rpCache = el.style.display || ""; });
+  $("rp-onglets").querySelectorAll("button").forEach(b=> b.onclick = ()=>basculer(b.dataset.rp));
+
+  async function charger(){
+    $("w-rp").innerHTML = '<div class="msg" style="padding:30px 0">Chargement…</div>';
+    const p = new URLSearchParams({annee: R.annee});
+    if(R.mois) p.set("mois", R.mois);
+    if(R.zone) p.set("zone", R.zone);
+    try{ R.data = await (await fetch("/api/planification/retards?" + p)).json(); }
+    catch(e){ $("w-rp").innerHTML = '<div class="msg">Erreur de chargement.</div>'; return; }
+    dessiner();
+  }
+
+  function dessiner(){
+    const d = R.data; if(!d) return;
+    const q = R.q.trim().toLowerCase();
+    let rows = d.secteurs.filter(r=> R.statut === "RETARD" ? (r.STATUT === "NON RÉALISÉ" || r.STATUT === "RÉALISÉ EN RETARD")
+      : (!R.statut || r.STATUT === R.statut));
+    if(q) rows = rows.filter(r=> (String(r.CENTRE)+" "+r.SECTEUR+" "+r.LIBELLE).toLowerCase().includes(q));
+    const c = d.compte || {};
+    $("rp-kpis").innerHTML = [
+      ["danger","Non réalisés", c["NON RÉALISÉ"], "date planifiée dépassée, relève non clôturée"],
+      ["danger","Réalisés en retard", c["RÉALISÉ EN RETARD"], "clôturés après la date planifiée"],
+      ["info","Respectés", c["RESPECTÉ"], "clôturés au plus tard à la date planifiée"],
+      ["info","Dates modifiées", d.secteurs.filter(r=>r.DATE_MODIFIEE).length, "date changée dans la CRM après coup"]
+    ].map(([k,l,v,s])=>'<div class="kpi '+k+'"><p class="lab">'+l+'</p><p class="val">'+n0(v||0)+'</p><p class="sub">'+esc(s)+"</p></div>").join("");
+    $("rp-sub").textContent = "Date de référence = date planifiée initiale (suivie depuis le " + dj(d.suivi_depuis)
+      + ") ; réalisation = date de clôture, à défaut première facture relevée.";
+    if(!rows.length){ $("w-rp").innerHTML = '<div class="msg" style="padding:30px 0">Aucun secteur.</div>'; return; }
+    $("w-rp").innerHTML = '<table class="rp-t"><thead><tr><th>Statut</th><th>Zone</th><th>Centre</th><th>N°</th><th>Secteur</th><th>Mois</th>'
+      + '<th>Date planifiée</th><th>Date actuelle CRM</th><th>Réalisé le</th><th class="num">Retard (j)</th><th class="num">Saisie</th><th>Fin saisie</th></tr></thead><tbody>'
+      + rows.map(r=>'<tr><td><span class="rp-b '+(CLS[r.STATUT]||"")+'">'+esc(r.STATUT)+"</span></td>"
+        + "<td>"+esc(r.ZONE||"")+"</td><td><b>"+esc(r.CENTRE||"")+"</b></td><td>"+esc(r.SECTEUR||"")+"</td><td>"+esc(r.LIBELLE||"")+"</td>"
+        + "<td>"+MOIS[r.MOIS-1]+"</td><td><b>"+dj(r.DATE_PLANIFIEE)+"</b></td>"
+        + "<td"+(r.DATE_MODIFIEE?' class="rp-mod" title="Date modifiée '+r.NB_MODIFS+' fois dans la CRM"':"")+">"+dj(r.DATE_ACTUELLE)+(r.DATE_MODIFIEE?" (modifiée)":"")+"</td>"
+        + "<td>"+(r.DATE_CLOTURE ? dj(r.DATE_CLOTURE) : r.DATE_1RE_FACTURE ? dj(r.DATE_1RE_FACTURE)+' <span class="mut">(facture)</span>' : "—")+"</td>"
+        + '<td class="num"><b>'+(r.RETARD_JOURS!=null && r.STATUT!=="RESPECTÉ" ? "+"+r.RETARD_JOURS : (r.RETARD_JOURS!=null ? r.RETARD_JOURS : ""))+"</b></td>"
+        + '<td class="num">'+(r.A_RELEVER ? n0(r.SAISIS)+" / "+n0(r.A_RELEVER) : "")+"</td><td>"+dj(r.FIN_SAISIE)+"</td></tr>").join("")
+      + "</tbody></table>";
+  }
+
+  $("rp-annee").value = R.annee;
+  $("rp-mois").innerHTML += MOIS.map((m,i)=>'<option value="'+(i+1)+'">'+m+"</option>").join("");
+  $("rp-annee").onchange = ()=>{ R.annee = +$("rp-annee").value || new Date().getFullYear(); charger(); };
+  $("rp-mois").onchange = ()=>{ R.mois = $("rp-mois").value; charger(); };
+  $("rp-zone").onchange = ()=>{ R.zone = $("rp-zone").value; charger(); };
+  $("rp-statut").onchange = ()=>{ R.statut = $("rp-statut").value; dessiner(); };
+  $("rp-q").oninput = ()=>{ R.q = $("rp-q").value; dessiner(); };
 })();
 </script>
 

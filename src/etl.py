@@ -198,6 +198,11 @@ def charger_planification() -> int:
     annee_min = datetime.now().year - 1
     n += db.upsert(extractor.planif_detaille(annee_min),
                    "raw_planif_detaille", "IDDET")
+    try:   # garde la date planifiée initiale (respect du planning)
+        from src import planification
+        planification.figer_planning()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("planning de référence : %s", exc)
     return n
 
 

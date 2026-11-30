@@ -32,6 +32,7 @@ from src import mutation_gc  # onglet Mutation GC (module indépendant)
 from src import suivi_cas  # sous-onglet Suivi des cas (Mutation GC)
 from src import releveurs_convoques  # liste des releveurs convoqués (alertes)
 from src import controle_facturation  # onglet Contrôle facturation
+from src import planification  # onglet Planification (module indépendant)
 from src import perf  # mesure + cache + compression des réponses
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -64,6 +65,7 @@ app.include_router(releveurs_convoques.router)
 app.include_router(suivi_cas.router)  # avant mutation_gc : routes /api/mutation-gc/suivi
 app.include_router(mutation_gc.router)  # onglet Mutation GC
 app.include_router(controle_facturation.router)  # onglet Contrôle facturation
+app.include_router(planification.router)  # onglet Planification
 perf.installer(app)  # accélération (cache vidé à chaque passage du watcher)
 
 
@@ -356,7 +358,13 @@ def api_alertes(
     cycle: int | None = Query(None),
     str_id: int | None = Query(None),
     limit: int = Query(500, ge=1, le=2000),
+    actifs: bool = Query(False, description="cycle choisi parmi les cycles surveillés : "
+                                            "toutes les alertes de ces cycles (comme le bandeau)"),
 ) -> list[dict]:
+    if actifs:
+        cles = [cycles.cycle_key(a, m) for a, m in _garde(alerts._cycles_a_surveiller)]
+        if cycle is None or int(cycle) in cles:
+            return _garde(alerts.lister, only_unack, None, str_id, limit, cles)
     return _garde(alerts.lister, only_unack, cycle, str_id, limit)
 
 
