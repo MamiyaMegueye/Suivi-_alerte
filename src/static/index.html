@@ -956,6 +956,7 @@ main{max-width:1600px}
       <div class="card-b bar">
         <div class="chips" id="chips-rt"></div>
         <button class="xls" id="btn-xls-rt" style="margin-left:auto"><svg class="i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></svg><span>Excel</span></button>
+        <button class="xls" id="btn-dg-rt" title="Exactement les secteurs affichés, pour la direction"><span>Export DG</span></button>
       </div>
     </section>
 
@@ -1085,7 +1086,9 @@ main{max-width:1600px}
           <option value="17">INTÉRIEUR NORD</option><option value="18">INTÉRIEUR TRARZA</option>
         </select>
         <select id="pl-centre" title="Centre"><option value="">Tous les centres</option></select>
+        <select id="pl-mois" title="Mois"><option value="">Tous les mois</option></select>
         <button id="pl-retour" title="Revenir à la vue par centre">Tous les centres</button>
+        <button class="xls" id="pl-xls" title="Liste complète des secteurs planifiés (filtres appliqués)"><span>Excel</span></button>
       </div>
       <div class="card-b">
         <div id="w-planif" style="overflow:auto;max-height:70vh"></div>
@@ -1682,6 +1685,7 @@ const COLS_A = [
   {k:"matricule_releveur", lab:"Releveur (matricule)"},
   {k:"cycle", lab:"Cycle"},
   {k:"etat", lab:"État"},
+  {k:"nb_estimees", lab:"Type de facture"},
   {k:"vol_total_p", lab:"Vol. total N-2", num:true},
   {k:"vol_total_n", lab:"Vol. total N", num:true},
   {k:"ecart_total", lab:"Écart total m³", num:true},
@@ -1744,6 +1748,7 @@ function dessinerAlertes(){
           ? ' <span class="mut" title="Gros consommateur, comparé au mois précédent">(N-1)</span>'
           : "")+"</td>"
     + "<td>"+bEtat(r.etat)+"</td>"
+    + '<td style="white-space:nowrap;font-size:12px">'+esc(r.type_facture||"—")+"</td>"
     + '<td class="num tnum">'+n0(r.vol_total_p)+"</td>"
     + '<td class="num tnum">'+n0(r.vol_total_n)+"</td>"
     + '<td class="num tnum">'+sgn(r.ecart_total, n0)+"</td>"
@@ -1946,8 +1951,6 @@ const COLS_RT = [
 const GROUPES_RT = [
   {k:"A_TRAITER", lab:"Tous",
    urgences:["NON_OUVERT","EN_RETARD","DEADLINE_PROCHE"], cls:"rouge"},
-  {k:"NON_OUVERT", lab:"Non ouverts",
-   urgences:["NON_OUVERT"], cls:"rouge"},
   {k:"EN_RETARD", lab:"Deadline dépassée",
    urgences:["EN_RETARD"], cls:"rouge"},
   {k:"DEADLINE_PROCHE", lab:"Deadline proche",
@@ -2028,6 +2031,15 @@ function dessinerChipsRt(){
   });
 }
 
+/* Date du planning repoussée dans la CRM après coup : on garde la date
+   initiale comme deadline, et on montre la nouvelle date à côté. */
+function deadlineModif(r){
+  if(!r.deadline_crm || !r.deadline) return "";
+  if(String(r.deadline_crm).slice(0,10) === String(r.deadline).slice(0,10)) return "";
+  return ' <span style="color:#b45309;font-size:11px" title="Date initiale du planning conservée ; la CRM indique maintenant '
+    + jour(r.deadline_crm) + '">(CRM : ' + jour(r.deadline_crm) + ")</span>";
+}
+
 function dessinerRetards(){
   const enRetard = S.retards.filter(r=>r.urgence === "EN_RETARD");
   const proches  = S.retards.filter(r=>r.urgence === "DEADLINE_PROCHE");
@@ -2073,9 +2085,7 @@ function dessinerRetards(){
     '<tr class="clic u-'+esc(r.urgence)+'" data-rt="'
       + esc(r.centre_code)+"|"+esc(r.secteur_code)+'">'
     + "<td>"+bUrgence(r.urgence)+"</td>"
-    + '<td class="tnum">'+esc(r.cycle||"")
-      + (r.sans_cloture ? '<br><span class="mut" style="font-size:11px" title="Saisie commencée dans S_RELEVE, aucune ligne CLOTURE_SECTEUR">hors clôture</span>' : "")
-      + "</td>"
+    + '<td class="tnum">'+esc(r.cycle||"")+"</td>"
     + "<td><b>"+esc(r.centre_libelle)+"</b></td>"
     + '<td class="tnum" title="'+esc(r.secteur_libelle)+'">'+esc(r.secteur_num)+"</td>"
     + '<td class="tnum mut">'+esc(r.matricule_releveur||"—")+"</td>"
@@ -3459,9 +3469,9 @@ async function ouvrirConvoques(){
 }
 
 document.getElementById("btn-dg-alertes").onclick = (ev)=>{
-  /* Synthèse DG : indépendante des filtres (toutes zones, tous centres). */
-  const p = new URLSearchParams({cycle: cleMoisCourant()});
-  telecharger("/api/export/alertes/synthese-dg?" + p.toString(), ev.currentTarget);
+  /* Synthèse DG : fichier court, secteurs EN ALERTE de tous les cycles surveillés
+     (comme le bandeau et le journal), volumes comparés seulement. */
+  telecharger("/api/export/alertes/dg-court", ev.currentTarget);
 };
 document.getElementById("btn-ab-alertes").onclick = ()=>{
   const sects = [...new Set((S.alertes||[]).map(r=>r.secteur_code))];
@@ -3498,6 +3508,31 @@ document.getElementById("btn-xls-rt").onclick = (ev)=>{
   const g = groupeRt();
   if(g.urgences && g.urgences.length === 1) p.set("urgence", g.urgences[0]);
   telecharger("/api/export/retards?"+p.toString(), ev.currentTarget);
+};
+/* Export DG : exactement les lignes affichées (chip, recherche et tri appliqués). */
+document.getElementById("btn-dg-rt").onclick = async (ev)=>{
+  const bouton = ev.currentTarget, txt = bouton.innerHTML;
+  const g = groupeRt();
+  const base = g.urgences ? S.retards.filter(r=>g.urgences.includes(r.urgence)) : S.retards;
+  const rows = trier(filtreTexte(base,
+      ["centre_libelle","secteur_libelle","secteur_num","matricule_releveur"]), S.triR)
+    .map(r=>({urgence:r.urgence, cycle:r.cycle, centre_libelle:r.centre_libelle,
+              secteur_num:r.secteur_num, secteur_libelle:r.secteur_libelle,
+              matricule_releveur:r.matricule_releveur, pct_saisie:r.pct_saisie,
+              saisis:r.saisis, parc:r.parc, deadline:r.deadline,
+              jours_restants:r.jours_restants}));
+  bouton.disabled = true; bouton.textContent = "Préparation…";
+  try{
+    const r = await fetch("/api/export/retards/dg", {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify({rows})});
+    if(!r.ok) throw new Error(r.status + " " + r.statusText);
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "retard_planification.xlsx";
+    document.body.appendChild(a); a.click();
+    setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }catch(e){ erreur("Échec de l'export DG : " + e.message); }
+  finally{ bouton.disabled = false; bouton.innerHTML = txt; }
 };
 document.getElementById("bandr-voir").onclick = consulterRetards;
 document.getElementById("btn-archiver").onclick = (ev)=> archiverAlertes(ev.currentTarget);
@@ -4572,15 +4607,19 @@ document.getElementById("band-xls").onclick = (ev)=>{
 
   function dessiner(){
     const d = P.data; if(!d) return;
+    // Filtre mois : une seule colonne ; les lignes sans planning ce mois-là sont masquées
+    const ms = P.mois ? [P.mois] : MOIS.map((_,i)=>i+1);
     const tete = '<thead><tr><th>'+(P.centre ? "Secteur" : "Centre")+'</th>'+(P.centre ? "" : "<th>Zone</th>")
-      + MOIS.map(x=>"<th>"+x+"</th>").join("") + "</tr></thead>";
+      + ms.map(m=>"<th>"+MOIS[m-1]+"</th>").join("") + "</tr></thead>";
     let corps;
     if(P.centre){
-      corps = d.secteurs.map(r=>'<tr><td><b>'+esc(r.SECTEUR||"")+'</b> '+esc(r.LIBELLE||"")+"</td>"
-        + MOIS.map((_,i)=>cellule(r.mois[i+1])).join("") + "</tr>").join("");
+      corps = d.secteurs.filter(r=>!P.mois || (r.mois[P.mois] && r.mois[P.mois].planifie))
+        .map(r=>'<tr><td><b>'+esc(r.SECTEUR||"")+'</b> '+esc(r.LIBELLE||"")+"</td>"
+        + ms.map(m=>cellule(r.mois[m])).join("") + "</tr>").join("");
     }else{
-      corps = d.centres.map(r=>'<tr class="pl-lc" data-c="'+r.STR_ID+'"><td><b>'+esc(r.CENTRE||"")+'</b></td><td>'+esc(r.ZONE||"")+"</td>"
-        + MOIS.map((_,i)=>celluleCentre(r.mois[i+1])).join("") + "</tr>").join("");
+      corps = d.centres.filter(r=>!P.mois || (r.mois[P.mois] && r.mois[P.mois].planifies))
+        .map(r=>'<tr class="pl-lc" data-c="'+r.STR_ID+'"><td><b>'+esc(r.CENTRE||"")+'</b></td><td>'+esc(r.ZONE||"")+"</td>"
+        + ms.map(m=>celluleCentre(r.mois[m])).join("") + "</tr>").join("");
     }
     $("w-planif").innerHTML = '<table class="pl-t">' + tete + "<tbody>" + corps + "</tbody></table>";
     $("w-planif").querySelectorAll("tr.pl-lc").forEach(tr=> tr.onclick = ()=>{ P.centre = tr.dataset.c; $("pl-centre").value = P.centre; charger(); });
@@ -4591,6 +4630,16 @@ document.getElementById("band-xls").onclick = (ev)=>{
   $("pl-zone").onchange = ()=>{ P.zone = $("pl-zone").value; P.centre = ""; charger(); };
   $("pl-centre").onchange = ()=>{ P.centre = $("pl-centre").value; charger(); };
   $("pl-retour").onclick = ()=>{ P.centre = ""; $("pl-centre").value = ""; charger(); };
+  $("pl-mois").innerHTML += ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"]
+    .map((m,i)=>'<option value="'+(i+1)+'">'+m+"</option>").join("");
+  $("pl-mois").onchange = ()=>{ P.mois = +$("pl-mois").value || null; dessiner(); };
+  $("pl-xls").onclick = ()=>{
+    const p = new URLSearchParams({annee: P.annee});
+    if(P.mois) p.set("mois", P.mois);
+    if(P.zone) p.set("zone", P.zone);
+    if(P.centre) p.set("str_id", P.centre);
+    window.location.href = "/api/planification/export?" + p.toString();
+  };
 })();
 </script>
 

@@ -111,7 +111,7 @@ def detecter() -> int:
         secteurs = []
         vus: list[int] = []      # secteurs en alerte à ce passage
         complet = True           # les deux populations ont été évaluées
-        for pop, comp in (("bimestriel", "N-2"), ("mensuel", "N-1")):
+        for pop, comp in (("bimestriel", "N-2"), ("mensuel", "N-1"), ("decale", "N-3")):
             try:
                 for s in queries.secteurs(annee, mois, seulement_baisses=True,
                                           population=pop):
@@ -262,10 +262,56 @@ def lister(
         config.appliquer_sous_zone(r)
         r["cycle"] = cycles.libelle_key(int(r["cycle_key"]))
         a_, m_ = cycles.depuis_key(int(r["cycle_key"]))
-        ref = (cycles.mois_precedent(a_, m_) if r.get("comparaison") == "N-1"
+        comp = r.get("comparaison")
+        ref = (cycles.mois_precedent(a_, m_) if comp == "N-1"
+               else queries.mois_decale(a_, m_) if comp == "N-3"
                else cycles.cycle_precedent(a_, m_))
         r["cycle_precedent"] = cycles.libelle(*ref)
+    _types_facture(rows)
     return rows
+
+
+def texte_types(rel, est, forf) -> str:
+    """« 192 relevées, 222 estimées, 2 forfaits » (types absents omis)."""
+    p = []
+    for n, mot in ((rel, "relevée"), (est, "estimée"), (forf, "forfait")):
+        n = int(n or 0)
+        if n:
+            p.append(f"{n} {mot}{'s' if n > 1 else ''}")
+    return ", ".join(p) or "—"
+
+
+def _types_facture(rows: list[dict]) -> None:
+    """Ajoute à chaque alerte le nombre d'abonnés facturés par type au cycle N
+    (relevée 0, estimée 1, forfait 2), secteur actuel de l'abonné comme les
+    volumes. Colonne « Type de facture » du journal, de l'Excel et de la Synthèse DG."""
+    if not rows:
+        return
+    cles = sorted({int(r["cycle_key"]) for r in rows if r.get("cycle_key")})
+    try:
+        stats = db.lignes(f"""
+            SELECT STR_ID, SECT_ID, FACT_ANNEE * 100 + FACT_PERIODE AS k,
+                   COUNT(DISTINCT ABN_ID) FILTER (WHERE TYPE_FACT = 0) AS nb_relevees,
+                   COUNT(DISTINCT ABN_ID) FILTER (WHERE TYPE_FACT = 1) AS nb_estimees,
+                   COUNT(DISTINCT ABN_ID) FILTER (WHERE TYPE_FACT = 2) AS nb_forfaits
+            FROM {queries._FM} f
+            WHERE COALESCE(FLAGANNULLE, 0) = 0 AND TYPE_FACT IN (0, 1, 2)
+              AND FACT_ANNEE * 100 + FACT_PERIODE IN ({", ".join(str(k) for k in cles)})
+            GROUP BY STR_ID, SECT_ID, FACT_ANNEE * 100 + FACT_PERIODE
+        """)
+    except Exception:  # noqa: BLE001 — la colonne est informative
+        stats = []
+    idx = {(int(x["STR_ID"]), int(x["SECT_ID"]), int(x["k"])): x for x in stats
+           if x.get("STR_ID") is not None and x.get("SECT_ID") is not None}
+    for r in rows:
+        try:
+            x = idx.get((int(r["centre_code"]), int(r["secteur_code"]), int(r["cycle_key"]))) or {}
+        except (TypeError, ValueError, KeyError):
+            x = {}
+        r["nb_relevees"] = int(x.get("nb_relevees") or 0)
+        r["nb_estimees"] = int(x.get("nb_estimees") or 0)
+        r["nb_forfaits"] = int(x.get("nb_forfaits") or 0)
+        r["type_facture"] = texte_types(r["nb_relevees"], r["nb_estimees"], r["nb_forfaits"])
 
 
 def compter(only_unack: bool = True, cycle: int | None = None,

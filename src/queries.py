@@ -299,32 +299,89 @@ def secteurs_mensuels(annee: int, mois: int) -> set[int]:
     return res
 
 
+# ------------------------------------------------------------
+# Secteurs facturés en DÉCALÉ (01/12/2026)
+# ------------------------------------------------------------
+# Exception MANUELLE, secteur par secteur : un secteur prévu en N-1 mais
+# clôturé en retard a été calculé sur la période N. Il est comparé à N-3
+# au lieu de N-2. Tous les autres secteurs gardent N-2 (N-1 pour les gros
+# consommateurs).
+# Cas : BARKEOL sect. 10, prévu en 11, clôturé le 30/11 à 22 h, factures
+# calculées le 01/12 sur la période 12 → comparé à 09.
+# Format : (année N, mois N, libellé du centre, n° du secteur).
+DECALES_MANUELS = [
+    (2026, 12, "BARKEOL", "10"),
+]
+_cache_decales: dict = {}
+
+
+def mois_decale(annee: int, mois: int) -> tuple[int, int]:
+    """Cycle N-3 (référence des secteurs facturés en décalé)."""
+    return cycles.mois_precedent(*cycles.cycle_precedent(annee, mois))
+
+
+def secteurs_decales(annee: int, mois: int) -> set[int]:
+    """SECT_ID de DECALES_MANUELS pour le cycle N (cache de 2 minutes)."""
+    cle = (int(annee), int(mois))
+    hit = _cache_decales.get(cle)
+    if hit and time.monotonic() - hit[0] < 120:
+        return hit[1]
+    res: set[int] = set()
+    for a, m, centre, sect in DECALES_MANUELS:
+        if (int(a), int(m)) != cle:
+            continue
+        rows = db.lignes("""
+            SELECT sec.SECT_ID
+            FROM ref_secteur sec
+            JOIN ref_centre ce ON ce.CENTRE_ID = sec.STR_ID
+            WHERE UPPER(TRIM(ce.CENTRE_LIB)) = UPPER(TRIM(?))
+              AND LTRIM(TRIM(CAST(sec.SECT_CODE AS VARCHAR)), '0') = LTRIM(TRIM(?), '0')
+        """, [centre, sect])
+        res |= {int(x["SECT_ID"]) for x in rows if x.get("SECT_ID") is not None}
+    _cache_decales[cle] = (time.monotonic(), res)
+    return res
+
+
 def _comparaison(annee: int, mois: int, population: str):
     """(annee_ref, mois_ref, condition SQL) selon la population.
 
-    bimestriel : tous les secteurs sauf les gros consommateurs, à N-2.
+    bimestriel : tous les secteurs sauf gros consommateurs et décalés, à N-2.
     mensuel    : les gros consommateurs seuls, à N-1.
+    decale     : les secteurs facturés en retard sur la période N, à N-3.
     """
     mens = secteurs_mensuels(annee, mois)
     liste = ", ".join(str(int(x)) for x in sorted(mens))
+    dec = secteurs_decales(annee, mois)
+    liste_dec = ", ".join(str(int(x)) for x in sorted(dec))
     if population == "mensuel":
         pa, pm = cycles.mois_precedent(annee, mois)
         cond = f"secteur_code IN ({liste})" if liste else "FALSE"
+    elif population == "decale":
+        pa, pm = mois_decale(annee, mois)
+        cond = f"secteur_code IN ({liste_dec})" if liste_dec else "FALSE"
     else:
         pa, pm = cycles.cycle_precedent(annee, mois)
-        cond = f"secteur_code NOT IN ({liste})" if liste else "TRUE"
+        exclus = ", ".join(x for x in (liste, liste_dec) if x)
+        cond = f"secteur_code NOT IN ({exclus})" if exclus else "TRUE"
     return pa, pm, cond
 
 
 def precedent_secteur(annee: int, mois: int, sect_id: int) -> tuple[int, int]:
-    """Cycle de comparaison d'un secteur : N-1 si gros consommateur."""
+    """Cycle de comparaison d'un secteur : N-1 si gros consommateur,
+    N-3 si facturé en décalé, N-2 sinon."""
     if int(sect_id) in secteurs_mensuels(annee, mois):
         return cycles.mois_precedent(annee, mois)
+    if int(sect_id) in secteurs_decales(annee, mois):
+        return mois_decale(annee, mois)
     return cycles.cycle_precedent(annee, mois)
 
 
 def _lib_comparaison(annee: int, mois: int, pa: int, pm: int) -> str:
-    return "N-1" if (pa, pm) == cycles.mois_precedent(annee, mois) else "N-2"
+    if (pa, pm) == cycles.mois_precedent(annee, mois):
+        return "N-1"
+    if (pa, pm) == mois_decale(annee, mois):
+        return "N-3"
+    return "N-2"
 
 
 def _zone(zone_id: Any) -> str:
@@ -629,9 +686,25 @@ def cond_baisse_total() -> str:
             f"AND COALESCE(ecart_total, 0) <= -{s})")
 
 
+def cond_facturation_sortie() -> str:
+    """Facturation réellement sortie : facturé, clôturé (si ligne de clôture),
+    et au moins FACTURATION_SORTIE_PCT % des abonnés facturés (base : le plus
+    petit entre le parc et les abonnés facturés au cycle de référence)."""
+    if config.ALERTER_PROVISOIRE or not config.ALERTE_BAISSE_EXIGE_FACTURE:
+        return "TRUE"
+    pct = max(0, min(100, int(config.FACTURATION_SORTIE_PCT))) / 100.0
+    abn_n = "(COALESCE(nb_abonnes_compares, 0) + COALESCE(nb_ajoutes, 0))"
+    abn_ref = "(COALESCE(nb_abonnes_compares, 0) + COALESCE(nb_perdus, 0))"
+    base = f"LEAST(COALESCE(NULLIF(parc_n, 0), {abn_ref}), {abn_ref})"
+    return (f"(etat = 'FACTURE' "
+            f"AND (parc_n IS NULL OR COALESCE(cloture_n, 0) = 1) "
+            f"AND {abn_n} >= {pct} * {base})")
+
+
 def cond_alerte() -> str:
-    """Secteur en alerte : volume facturé total en baisse d'au moins le seuil."""
-    return cond_baisse_total()
+    """Secteur en alerte : facturation sortie ET volume facturé total en
+    baisse d'au moins le seuil."""
+    return f"({cond_facturation_sortie()} AND {cond_baisse_total()})"
 
 
 CAUSE_CONSTANTS = "Abonnés constants"
@@ -1579,6 +1652,25 @@ _PLANNING_DATES = """
     GROUP BY PLAN_REL_ID, ANNEE, MOIS
 """
 
+# Retards : date planifiée INITIALE (planif_reference) à la place de la date
+# actuelle de la CRM. Une date repoussée après coup (BARKEOL 10, cycle 11 :
+# 30/11 → 01/12, modifiée le 30/11) ne fait plus disparaître le retard.
+_PLANNING_DATES_INIT = f"""
+    SELECT d.PLAN_REL_ID, d.ANNEE, d.MOIS,
+           CASE WHEN r.DATE_INITIALE IS NOT NULL
+                 AND year(r.DATE_INITIALE) * 12 + month(r.DATE_INITIALE)
+                     BETWEEN d.ANNEE * 12 + d.MOIS - 1 AND d.ANNEE * 12 + d.MOIS + 1
+                THEN r.DATE_INITIALE ELSE d.DATEDEBUTSEMAINE END AS DATEDEBUTSEMAINE,
+           d.DATEDEBUTFACT,
+           d.DATEDEBUTSEMAINE AS DATE_CRM
+    FROM ({_PLANNING_DATES}) d
+    LEFT JOIN (SELECT DISTINCT PLAN_REL_ID, STR_ID, SECT_ID FROM raw_planif_releve) p
+           ON p.PLAN_REL_ID = d.PLAN_REL_ID
+    LEFT JOIN planif_reference r
+           ON r.STR_ID = p.STR_ID AND r.SECT_ID = p.SECT_ID
+          AND r.ANNEE = d.ANNEE AND r.MOIS = d.MOIS
+"""
+
 # Date d'émission de la première facture du cycle : sert à savoir si la
 # facturation a eu lieu avant ou après la date prévue.
 _PREMIERE_FACTURE = f"""
@@ -1619,7 +1711,7 @@ def _sql_retards() -> str:
     WITH cs AS ({_CS_DEDUP}),
          fa AS ({_FACT_PAR_SECTEUR}),
          pl AS ({_PLANNING}),
-         pdt AS ({_PLANNING_DATES}),
+         pdt AS ({_PLANNING_DATES_INIT}),
          pf AS ({_PREMIERE_FACTURE}),
          rv AS ({_RELEVEUR}),
          cyc AS (SELECT CAST(? AS BIGINT) AS A, CAST(? AS BIGINT) AS M),
@@ -1699,6 +1791,7 @@ def _sql_retards() -> str:
             pdt.{col}                     AS deadline,
             pdt.DATEDEBUTSEMAINE,
             pdt.DATEDEBUTFACT,
+            pdt.DATE_CRM                  AS deadline_crm,
             rv.MATRICULE_RELEVEUR,
             {_MARGE}                      AS marge_adjoint,
             pdt.{col} - INTERVAL ({_MARGE}) DAY
@@ -1732,6 +1825,7 @@ def _sql_retards() -> str:
         b.ANNEE, b.MOIS,
         b.ANNEE * 100 + b.MOIS                        AS cycle_key,
         COALESCE(b.SANS_CLOTURE, FALSE)               AS sans_cloture,
+        COALESCE(b.NON_OUVERT, FALSE)                 AS non_ouvert_crm,
         b.NBABO                                       AS parc,
         GREATEST(COALESCE(b.NBTRAITER, 0), b.SAISIS_REEL) AS saisis,
         GREATEST(COALESCE(b.NBABO, 0)
@@ -1749,6 +1843,7 @@ def _sql_retards() -> str:
         b.nb_factures,
         b.premiere_facture,
         b.deadline,
+        b.deadline_crm,
         b.deadline_releveur,
         b.marge_adjoint,
         b.DATEDEBUTSEMAINE                            AS date_debut_semaine,
@@ -1786,8 +1881,17 @@ def _sql_retards() -> str:
         -- mais pas encore facturés d'un cycle en cours remontaient en
         -- retard — c'est-à-dire presque tous.
         CASE
-            -- Planifié, date dépassée, relève jamais ouverte.
-            WHEN b.NON_OUVERT                            THEN 'NON_OUVERT'
+            -- Planifié, date dépassée, relève jamais ouverte ET rien saisi.
+            -- 01/12/2026 : un secteur sans ligne CLOTURE_SECTEUR mais déjà
+            -- saisi (CARREFOUR1 93 : 384/386) n'est plus « non ouvert » : il suit
+            -- la règle commune selon son avancement réel (S_RELEVE), avec la
+            -- mention « non ouvert dans la CRM ».
+            -- 01/12/2026 : plus de statut « non ouvert » affiché. Un secteur sans
+            -- ligne CLOTURE_SECTEUR est en deadline dépassée (date passée) ou
+            -- proche (jour J), avec la mention « non ouvert dans la CRM ».
+            -- Même règle que les autres secteurs : le jour J compte comme dépassé
+            -- (un secteur non ouvert n'apparaît qu'une fois sa date atteinte).
+            WHEN b.NON_OUVERT                            THEN 'EN_RETARD'
             -- Facturé = clôturé ET factures émises. Un secteur non
             -- clôturé avec quelques factures isolées reste à surveiller
             -- (cas réel : CARREFOUR2 secteur 62, cycle 11/2026, 0 % de

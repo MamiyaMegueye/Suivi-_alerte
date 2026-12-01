@@ -50,7 +50,8 @@ def _jour(v):
     return v.isoformat()[:10] if hasattr(v, "isoformat") else (str(v)[:10] if v else None)
 
 
-def calculer(annee: int, str_id: int | None = None, zone: int | None = None) -> dict:
+def calculer(annee: int, str_id: int | None = None, zone: int | None = None,
+             tous_secteurs: bool = False) -> dict:
     seuil = _seuil()
     auj = date.today()
     k_auj = _k(auj.year, auj.month)
@@ -199,7 +200,7 @@ def calculer(annee: int, str_id: int | None = None, zone: int | None = None) -> 
 
     return {"annee": annee, "str_id": str_id, "seuil_m3": seuil, "mois_courant": k_auj,
             "donnees_depuis": depuis or None, "centres": synth, "total": total,
-            "secteurs": lignes if str_id is not None else []}
+            "secteurs": lignes if (str_id is not None or tous_secteurs) else []}
 
 
 @router.get("/api/planification")
@@ -362,3 +363,63 @@ def api_retards_planning(annee: int | None = Query(None, ge=2020, le=2100),
                          mois: int | None = Query(None, ge=1, le=12),
                          zone: int | None = Query(None, ge=1, le=99)) -> dict:
     return retards_planning(annee or date.today().year, mois, zone)
+
+
+# ============================================================
+# Export Excel du planning (onglet Planification)
+# ============================================================
+_MOIS_LIB = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+             "septembre", "octobre", "novembre", "décembre"]
+
+
+@router.get("/api/planification/export")
+def api_planification_export(annee: int | None = Query(None, ge=2020, le=2100),
+                             mois: int | None = Query(None, ge=1, le=12),
+                             str_id: int | None = Query(None),
+                             zone: int | None = Query(None, ge=1, le=99)):
+    """Liste complète des secteurs planifiés (une ligne par secteur et par mois),
+    filtrée par année, mois, zone et centre."""
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from fastapi.responses import Response
+
+    an = annee or date.today().year
+    d = calculer(an, str_id, zone, tous_secteurs=True)
+    lignes = []
+    for r in d["secteurs"]:
+            s = r["STR_ID"]
+            for m in range(1, 13):
+                if mois and m != int(mois):
+                    continue
+                x = r["mois"].get(m) or {}
+                if not x.get("planifie"):
+                    continue
+                dr = x.get("date_releve")
+                lignes.append([r.get("ZONE"), s, r.get("CENTRE"), r.get("SECTEUR"), r.get("LIBELLE"),
+                               _MOIS_LIB[m - 1], "/".join(reversed(dr.split("-"))) if dr else ""])
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Planning"
+    titre = f"Planning des relèves {an}" + (f" — {_MOIS_LIB[int(mois) - 1]}" if mois else "")
+    ws.append([titre + f" — {len(lignes)} secteur(s) planifié(s)"])
+    ws["A1"].font = Font(bold=True, size=12, color="1F3A5F")
+    ws.append([])
+    ws.append(["Zone", "Code centre", "Centre", "N° secteur", "Secteur", "Mois", "Date planifiée"])
+    for c in ws[3]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="1F3A5F")
+        c.alignment = Alignment(horizontal="center", vertical="center")
+    for l in lignes:
+        ws.append(l)
+    for col, w in zip("ABCDEFG", (18, 11, 22, 10, 32, 12, 14)):
+        ws.column_dimensions[col].width = w
+    ws.freeze_panes = "A4"
+    ws.auto_filter.ref = f"A3:G{ws.max_row}"
+    buf = io.BytesIO()
+    wb.save(buf)
+    nom = f"planning_{an}" + (f"_{int(mois):02d}" if mois else "") + ".xlsx"
+    return Response(buf.getvalue(),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{nom}"'})

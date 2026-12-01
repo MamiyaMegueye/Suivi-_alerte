@@ -243,6 +243,14 @@ ALERTE_BAISSE_EXIGE_FACTURE = _txt(
 # secteur à 40 % de saisie baisse mécaniquement.
 ALERTER_PROVISOIRE = _txt("ALERTER_PROVISOIRE", "0") in ("1", "true", "True")
 
+# Facturation SORTIE (01/12/2026) : un secteur n'apparaît en baisse que si
+# sa facturation est réellement sortie : facturé, clôturé (s'il a une ligne
+# de clôture) ET au moins FACTURATION_SORTIE_PCT % de ses abonnés facturés,
+# rapporté au plus petit entre le parc et les abonnés du cycle de référence.
+# Cas réels écartés : MALLAH 3 sect. 91 (1 forfait sur 601 abonnés, sans
+# clôture), BARKEOL sect. 10 (clôturé, 6 abonnés facturés sur 477).
+FACTURATION_SORTIE_PCT = _ent("FACTURATION_SORTIE_PCT", 80)
+
 
 # ============================================================
 # Alerte « retard de facturation » — le second niveau d'alerte

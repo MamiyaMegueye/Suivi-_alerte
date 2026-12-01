@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import (
     FileResponse, JSONResponse, Response, StreamingResponse,
 )
@@ -750,6 +750,7 @@ _COLS_ALERTE = {
     "cycle_precedent": "Comparé à",
     "comparaison": "Comparaison",
     "etat": "État",
+    "type_facture": "Type de facture (N)",
     "vol_total_p": "Volume total N-2 (m3)",
     "vol_total_n": "Volume total N (m3)",
     "ecart_total": "Écart total (m3)",
@@ -1227,6 +1228,289 @@ def _export_alertes_centre(rows: list[dict], cycle: int | None,
     ]
     propre = "".join(ch if ch.isalnum() else "_" for ch in str(nom)).strip("_")
     return _xlsx(excel.classeur(feuilles), f"alertes_{propre}.xlsx")
+
+
+@app.post("/api/export/retards/dg", tags=["export"])
+def export_retards_dg(payload: dict = Body(...)) -> Response:
+    """Export DG de l'onglet Retards de planification (01/12/2026) : EXACTEMENT
+    les lignes affichées à l'écran (filtres, chip et tri appliqués), envoyées par
+    la page. Couleurs bleues de la Synthèse DG. Une copie est enregistrée dans
+    exports/retard_planification.xlsx pour l'envoi WhatsApp (envoyer_retards_dg.py --fichier)."""
+    import io
+    from datetime import datetime as _dt
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    rows = list(payload.get("rows") or [])
+    statuts = {"EN_RETARD": ("Deadline dépassée", "C2410C", "FFFFFF"),
+               "DEADLINE_PROCHE": ("Deadline proche", "FEF3C7", "92400E"),
+               "NON_OUVERT": ("Non ouvert", "7A1D14", "FFFFFF")}
+    ENTETE = ["1E3A8A", "1E4DA8", "2560B5", "2D73C3", "3586D0", "3D99DD", "4DAFED", "55BAF5", "60A5FA"]
+    f = lambda c: PatternFill("solid", fgColor=c)
+    bord = Side(style="thin", color="BFDBFE")
+    cadre = Border(left=bord, right=bord, top=bord, bottom=bord)
+    noir = "0F172A"
+    nb_col = 8
+
+    def _jour(v):
+        v = str(v or "")[:10]
+        return "/".join(reversed(v.split("-"))) if "-" in v else v
+
+    def _num(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Retards de planification"
+    ws.sheet_view.showGridLines = False
+
+    def _fusion(ligne, texte, police, fond, hauteur):
+        ws.merge_cells(start_row=ligne, start_column=1, end_row=ligne, end_column=nb_col)
+        c = ws.cell(ligne, 1, texte)
+        c.font, c.fill = police, f(fond)
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        for k in range(2, nb_col + 1):
+            ws.cell(ligne, k).fill = f(fond)
+        ws.row_dimensions[ligne].height = hauteur
+
+    n_dep = sum(1 for r in rows if r.get("urgence") == "EN_RETARD")
+    n_pro = sum(1 for r in rows if r.get("urgence") == "DEADLINE_PROCHE")
+    n_no = sum(1 for r in rows if r.get("urgence") == "NON_OUVERT")
+    cyc = ", ".join(sorted({str(r.get("cycle") or "") for r in rows if r.get("cycle")}))
+    _fusion(1, f"Retards de planification — {len(rows)} secteur(s) en retard",
+            Font(bold=True, size=14, color="FFFFFF"), "0C2D5C", 28)
+    detail = [f"{n_dep} deadline(s) dépassée(s)"] if n_dep else []
+    if n_pro:
+        detail.append(f"{n_pro} deadline(s) proche(s)")
+    if n_no:
+        detail.append(f"{n_no} non ouvert(s)")
+    _fusion(2, (f"Cycle {cyc} — " if cyc else "") + f"situation au {_dt.now():%d/%m/%Y}"
+            + (" — " + ", ".join(detail) if detail else ""),
+            Font(italic=True, size=10, color=noir), "DBEAFE", 26)
+    ws.row_dimensions[3].height = 6
+    ent = ["Statut", "Cycle", "Centre", "Secteur", "Releveur", "Avancement",
+           "Saisis / Parc", "Deadline"]
+    for k, t in enumerate(ent, start=1):
+        c = ws.cell(4, k, t)
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = f(ENTETE[k - 1])
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.border = cadre
+    ws.row_dimensions[4].height = 28
+
+    for i, r in enumerate(rows):
+        lab, fond_s, txt_s = statuts.get(r.get("urgence"), (str(r.get("urgence") or ""), "F1F5F9", noir))
+        sn = str(r.get("secteur_num") or "").strip()
+        pctv = _num(r.get("pct_saisie"))
+        j = _num(r.get("jours_restants"))
+        retard = ("—" if j is None else f"dépassé de {int(-j)} j" if j < 0
+                  else "aujourd'hui" if j == 0 else f"{int(j)} j restants")
+        sais, parc = _num(r.get("saisis")), _num(r.get("parc"))
+        ws.append([lab, r.get("cycle"), r.get("centre_libelle"), int(sn) if sn.isdigit() else sn,
+                   str(r.get("matricule_releveur") or ""), (pctv / 100.0) if pctv is not None else None,
+                   f"{int(sais or 0):,} / {int(parc or 0):,}".replace(",", " "),
+                   _jour(r.get("deadline"))])
+        n = ws.max_row
+        ws.row_dimensions[n].height = 18
+        zebre = f("F0F7FF") if i % 2 else None
+        for k in range(1, nb_col + 1):
+            c = ws.cell(n, k)
+            c.border = cadre
+            c.font = Font(color=noir)
+            c.alignment = Alignment(horizontal="center" if k != 3 else "left", vertical="center")
+            if zebre and k > 1:
+                c.fill = zebre
+        cs = ws.cell(n, 1)
+        cs.fill, cs.font = f(fond_s), Font(bold=True, color=txt_s)
+        ws.cell(n, 3).font = Font(bold=True, color=noir)
+        ws.cell(n, 6).number_format = "0%"
+        if sn.isdigit():   # 08 comme dans l'app, sans triangle « nombre en texte »
+            ws.cell(n, 4).number_format = "0" * max(2, len(sn))
+    if not rows:
+        ws.append(["Aucun retard."])
+    for col, w in zip("ABCDEFGH", (19, 9, 18, 9, 11, 12, 14, 12)):
+        ws.column_dimensions[col].width = w
+    ws.freeze_panes = "A5"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_title_rows = "4:4"
+    buf = io.BytesIO()
+    wb.save(buf)
+    contenu = buf.getvalue()
+    try:   # copie pour l'envoi WhatsApp
+        dossier = Path(__file__).resolve().parents[1] / "exports"
+        dossier.mkdir(exist_ok=True)
+        (dossier / "retard_planification.xlsx").write_bytes(contenu)
+    except OSError:
+        pass
+    return _xlsx(contenu, "retard_planification.xlsx")
+
+
+@app.get("/api/export/alertes/dg-court", tags=["export"])
+def export_alertes_dg_court(
+    cycle: int | None = Query(None, description="AAAAMM ; vide = tous les cycles surveillés (comme le bandeau)"),
+) -> Response:
+    """Synthèse DG (01/12/2026) : secteurs EN ALERTE regroupés par centre
+    (sous-total par centre), sans détail des abonnés. Volumes TOTAUX : ce
+    sont eux qui déclenchent l'alerte. Couleurs du journal : en-tête en
+    dégradé de bleus 1E3A8A → 60A5FA (remplissages unis, lisibles sur
+    téléphone), lignes alternées F0F7FF."""
+    import io
+    from datetime import datetime as _dt
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    cles = [cycles.cycle_key(a, m) for a, m in _garde(alerts._cycles_a_surveiller)]
+    if cycle is None or int(cycle) in cles:
+        rows = _garde(alerts.lister, False, None, None, 2000, cles)
+        if cycle is not None:
+            rows = [r for r in rows if int(r.get("cycle_key") or 0) == int(cycle)]
+    else:
+        rows = _garde(alerts.lister, False, cycle, None, 2000)
+    num = lambda v: round(float(v)) if v not in (None, "") else 0
+    # Fraction (-0.25) + format pourcentage standard : lisible sur téléphone
+    # (le format texte « 0.0 % » était multiplié par 100 sur Excel mobile).
+    pct = lambda p, n: round((n - p) / p, 3) if p else None
+    cyc_lib = ", ".join(sorted({str(r.get("cycle")) for r in rows})) or (
+        cycles.libelle_key(int(cycle)) if cycle else ", ".join(cycles.libelle_key(k) for k in sorted(cles)))
+
+    # Couleurs (gabarit « relevé » de excel.py) — remplissages unis, lisibles sur téléphone
+    ENTETE = ["1E3A8A", "1E4DA8", "2560B5", "2D73C3", "3586D0", "3D99DD", "4DAFED", "60A5FA"]
+    f = lambda c: PatternFill("solid", fgColor=c)
+    bord = Side(style="thin", color="BFDBFE")
+    cadre = Border(left=bord, right=bord, top=bord, bottom=bord)
+    noir = "0F172A"
+    nb_col = 8
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Synthèse DG"
+    ws.sheet_view.showGridLines = False
+
+    def _fusion(ligne, texte, police, fond, hauteur, align="center"):
+        ws.merge_cells(start_row=ligne, start_column=1, end_row=ligne, end_column=nb_col)
+        c = ws.cell(ligne, 1, texte)
+        c.font, c.fill = police, f(fond)
+        c.alignment = Alignment(horizontal=align, vertical="center", wrap_text=True, indent=1 if align == "left" else 0)
+        for k in range(2, nb_col + 1):
+            ws.cell(ligne, k).fill = f(fond)
+        ws.row_dimensions[ligne].height = hauteur
+
+    _fusion(1, "Synthèse DG — secteurs en baisse de facturation",
+            Font(bold=True, size=14, color="FFFFFF"), "0C2D5C", 28)
+    _fusion(2, (f"Cycle {cyc_lib} — situation au {_dt.now():%d/%m/%Y} — "
+                f"alerte : volume facturé total en baisse d'au moins "
+                f"{int(config.SEUIL_BAISSE_M3):,} m³").replace(",", " "),
+            Font(italic=True, size=10, color=noir), "DBEAFE", 30)
+    ws.row_dimensions[3].height = 6
+
+    ent = ["Centre", "N°", "Secteur", "Type de facture (N)", "Vol. total réf. (m³)", "Vol. total N (m³)",
+           "Écart total (m³)", "Écart total (%)"]
+    for k, t in enumerate(ent, start=1):
+        c = ws.cell(4, k, t)
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = f(ENTETE[k - 1])
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.border = cadre
+    ws.row_dimensions[4].height = 32
+
+    def _zk(r):
+        try:
+            return int(r.get("zone_id"))
+        except (TypeError, ValueError):
+            return 99
+
+    zones: dict = {}
+    for r in rows:
+        zk = (_zk(r), str(r.get("zone_lib") or config.zone_libelle(r.get("zone_id")) or "Sans zone"))
+        zones.setdefault(zk, {}).setdefault(str(r.get("centre_libelle") or ""), []).append(r)
+
+    lignes_chiffres = []          # lignes à formater (volumes, %)
+
+    def _ecrire(valeurs, police, fond=None):
+        ws.append(valeurs)
+        n = ws.max_row
+        for k in range(1, nb_col + 1):
+            c = ws.cell(n, k)
+            c.font = police
+            c.border = cadre
+            if fond:
+                c.fill = f(fond)
+        ws.row_dimensions[n].height = 18
+        lignes_chiffres.append(n)
+        return n
+
+    tp = tn = nb_sect = nb_centres = 0
+    for (zk, zlib), centres in sorted(zones.items()):
+        # bandeau de zone
+        nz = sum(len(v) for v in centres.values())
+        _fusion(ws._current_row + 1, f"{zlib.upper()}  —  {len(centres)} centre(s), {nz} secteur(s)",
+                Font(bold=True, size=11, color="FFFFFF"), "2560B5", 22, align="left")
+        zp = zn = 0
+        for clib, lst in sorted(centres.items()):
+            lst.sort(key=lambda r: float(r.get("ecart_total") or 0))
+            cp = cn = 0
+            for k, r in enumerate(lst):
+                vp, vn = num(r.get("vol_total_p")), num(r.get("vol_total_n"))
+                cp += vp
+                cn += vn
+                sn = str(r.get("secteur_num") or "").strip()
+                _ecrire([clib if k == 0 else None, int(sn) if sn.isdigit() else sn,
+                         r.get("secteur_libelle"), r.get("type_facture") or "—",
+                         vp, vn, vn - vp, pct(vp, vn)],
+                        Font(color=noir), "F0F7FF" if k % 2 else None)
+            _ecrire([f"Total {clib}", None, f"{len(lst)} secteur(s)",
+                     alerts.texte_types(*(sum(int(x.get(t) or 0) for x in lst)
+                                          for t in ("nb_relevees", "nb_estimees", "nb_forfaits"))),
+                     cp, cn, cn - cp, pct(cp, cn)],
+                    Font(bold=True, color="1E3A8A"), "DBEAFE")
+            zp += cp
+            zn += cn
+        _ecrire([f"TOTAL {zlib.upper()}", None, f"{nz} secteur(s)", None, zp, zn, zn - zp, pct(zp, zn)],
+                Font(bold=True, color="FFFFFF"), "3D99DD")
+        ws.append([])                          # espace entre les zones
+        ws.row_dimensions[ws._current_row].height = 14
+        tp += zp
+        tn += zn
+        nb_sect += nz
+        nb_centres += len(centres)
+
+    if rows:
+        _ecrire(["TOTAL GÉNÉRAL", None, f"{nb_centres} centre(s), {nb_sect} secteur(s)", None,
+                 tp, tn, tn - tp, pct(tp, tn)],
+                Font(bold=True, size=12, color="FFFFFF"), "0C2D5C")
+        ws.row_dimensions[ws.max_row].height = 22
+    else:
+        ws.append(["Aucun secteur en alerte."])
+
+    for n in lignes_chiffres:
+        for k in (5, 6, 7):
+            ws.cell(n, k).number_format = "#,##0"
+        ws.cell(n, 8).number_format = "0.0%"
+        ws.cell(n, 2).alignment = Alignment(horizontal="center")
+        ws.cell(n, 1).alignment = Alignment(vertical="center")
+        ws.cell(n, 4).alignment = Alignment(vertical="center", wrap_text=True)
+        for k in (7, 8):                       # baisse en rouge foncé (hors lignes sombres)
+            c = ws.cell(n, k)
+            if isinstance(c.value, (int, float)) and c.value < 0 and c.font.color is not None \
+                    and str(c.font.color.rgb).endswith(("0F172A", "1E3A8A")):
+                c.font = Font(bold=c.font.bold, color="B91C1C")
+    for col, w in zip("ABCDEFGH", (22, 6, 26, 26, 15, 15, 14, 12)):
+        ws.column_dimensions[col].width = w
+    ws.freeze_panes = "A5"   # en-tête figé seulement : pas de trait vertical
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_title_rows = "4:4"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return _xlsx(buf.getvalue(), "baisses_facturation.xlsx")
 
 
 @app.get("/api/export/alertes/synthese-dg", tags=["export"])

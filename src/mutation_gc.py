@@ -358,6 +358,16 @@ def _calculer_conso_nulle(dem: pd.DataFrame, agents: dict | None = None,
             type_prec = int(prec.iloc[-1]["TYPE_FACT"])
         if exception_forfait and type_prec == TYPE_FORFAIT:
             continue  # conso nulle justifiée par un forfait
+        # Facture affichée comme « précédente » : celle émise JUSTE AVANT la facture
+        # de mutation / d'arrêt, quel que soit son type (01/12/2026 : une pénalité
+        # émise le jour du changement, après minuit, était ignorée et l'écran
+        # montrait l'estimée plus ancienne).
+        type_aff = type_prec
+        if fa is not None:
+            avant = fa[((fa["FD"] < fac["FD"]) | ((fa["FD"] == fac["FD"]) & (fa["FACT_ID"] < fac["FACT_ID"])))
+                       & (fa["FACT_ID"] != fac["FACT_ID"])]
+            if not avant.empty and not pd.isna(avant.iloc[-1]["TYPE_FACT"]):
+                type_aff = int(avant.iloc[-1]["TYPE_FACT"])
         # Facture émise APRÈS la facture de mutation / d'arrêt (la suivante)
         suiv = None
         if fa is not None:
@@ -393,7 +403,7 @@ def _calculer_conso_nulle(dem: pd.DataFrame, agents: dict | None = None,
             "MONTANT": None if pd.isna(fac["FACT_MNT"]) else float(fac["FACT_MNT"]),
             "INDEX_DEBUT": None if pd.isna(fac["INDEX_DEBUT"]) else float(fac["INDEX_DEBUT"]),
             "INDEX_FIN": None if pd.isna(fac["INDEX_FIN"]) else float(fac["INDEX_FIN"]),
-            "FACTURE_PRECEDENTE": TYPES_FACT.get(type_prec, "—" if type_prec is None else f"Type {type_prec}"),
+            "FACTURE_PRECEDENTE": TYPES_FACT.get(type_aff, "—" if type_aff is None else f"Type {type_aff}"),
             "FACT_SUIV_TYPE": s_type, "FACT_SUIV_NUM": s_num, "FACT_SUIV_DATE": s_date,
             "FACT_SUIV_CONSO": s_conso, "FACTURE_SUIVANTE": s_lib,
         })
